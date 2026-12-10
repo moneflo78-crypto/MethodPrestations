@@ -6612,6 +6612,15 @@ function gatherMultiProjectReportData({ grouping }) {
 
             const headers = ['Caratteristica', ...allSampleNames];
 
+            // Local cache for uncertainty calculations within this project
+            const uncertaintyCache = new Map();
+            const getMemoizedUncertainty = (sampleId) => {
+                if (!uncertaintyCache.has(sampleId)) {
+                    uncertaintyCache.set(sampleId, calculateExpandedUncertainty(sampleId, projectState));
+                }
+                return uncertaintyCache.get(sampleId);
+            };
+
             const paramDefinitions = {
                 'Unità di misura': (sampleName) => projectSamples.find(s => s.name === sampleName)?.unit,
                 'Valore nominale': (sampleName) => {
@@ -6645,13 +6654,13 @@ function gatherMultiProjectReportData({ grouping }) {
                 'U': (sampleName) => {
                     const sample = projectSamples.find(s => s.name === sampleName);
                     if (!sample) return 'Livello non presente';
-                    const estesaResult = calculateExpandedUncertainty(sample.id, projectState);
+                    const estesaResult = getMemoizedUncertainty(sample.id);
                     return estesaResult && !estesaResult.error ? estesaResult.U_abs : null;
                 },
                 'U%': (sampleName) => {
                     const sample = projectSamples.find(s => s.name === sampleName);
                     if (!sample) return 'Livello non presente';
-                    const estesaResult = calculateExpandedUncertainty(sample.id, projectState);
+                    const estesaResult = getMemoizedUncertainty(sample.id);
                     return estesaResult && !estesaResult.error ? estesaResult.U_rel_perc : null;
                 }
             };
@@ -6702,6 +6711,15 @@ function gatherMultiProjectExcelData({ grouping }) {
             // From the image, component seems to be derived from project name, e.g. 'Crisene' from 'Crisene_20250921'
             const component = (projectState.project.component || projectName.split('_')[0]) || 'N/D';
 
+            // Local cache for uncertainty calculations within this project
+            const uncertaintyCache = new Map();
+            const getMemoizedUncertainty = (sampleId) => {
+                if (!uncertaintyCache.has(sampleId)) {
+                    uncertaintyCache.set(sampleId, calculateExpandedUncertainty(sampleId, projectState));
+                }
+                return uncertaintyCache.get(sampleId);
+            };
+
             const paramDefinitions = {
                 'Unità di misura': (sampleName) => projectState.samples.find(s => s.name === sampleName)?.unit,
                 'Valore nominale': (sampleName) => {
@@ -6735,13 +6753,13 @@ function gatherMultiProjectExcelData({ grouping }) {
                 'U': (sampleName) => {
                     const sample = projectState.samples.find(s => s.name === sampleName);
                     if (!sample) return 'Livello non presente';
-                    const estesaResult = calculateExpandedUncertainty(sample.id, projectState);
+                    const estesaResult = getMemoizedUncertainty(sample.id);
                     return estesaResult && !estesaResult.error ? estesaResult.U_abs : null;
                 },
                 'U%': (sampleName) => {
                     const sample = projectState.samples.find(s => s.name === sampleName);
                     if (!sample) return 'Livello non presente';
-                    const estesaResult = calculateExpandedUncertainty(sample.id, projectState);
+                    const estesaResult = getMemoizedUncertainty(sample.id);
                     return estesaResult && !estesaResult.error ? estesaResult.U_rel_perc : null;
                 }
             };
@@ -8115,6 +8133,15 @@ function gatherReportData() {
     if (settings.representation === 'compact') {
         const componentName = appState.project.component || 'N/D';
 
+        // Memoization map for calculateExpandedUncertainty to avoid double calls per sample
+        const expandedUncertaintyCache = new Map();
+        const getMemoizedExpandedUncertainty = (id) => {
+            if (!expandedUncertaintyCache.has(id)) {
+                expandedUncertaintyCache.set(id, calculateExpandedUncertainty(id, appState));
+            }
+            return expandedUncertaintyCache.get(id);
+        };
+
         // Definizione di tutti i parametri possibili come specificato dall'utente
         const paramDefinitions = {
             'Nome campione': {
@@ -8165,12 +8192,12 @@ function gatherReportData() {
             'U': {
                 section: 'estesa',
                 selection: 'risultati',
-                getValue: (sample, id) => calculateExpandedUncertainty(id, appState)?.U_abs,
+                getValue: (sample, id) => getMemoizedExpandedUncertainty(id)?.U_abs,
             },
             'U%': {
                 section: 'estesa',
                 selection: 'risultati',
-                getValue: (sample, id) => calculateExpandedUncertainty(id, appState)?.U_rel_perc,
+                getValue: (sample, id) => getMemoizedExpandedUncertainty(id)?.U_rel_perc,
             },
         };
 
