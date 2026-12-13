@@ -1,0 +1,51 @@
+# MethodPrestations (UncCalib Web)
+
+Applicazione web per la **valutazione delle prestazioni dei metodi analitici** e il **calcolo dell'incertezza estesa** secondo i principi delle guide **GUM**, **Eurachem/CITAC** e **Unichim**.
+
+Tutti i calcoli vengono eseguiti direttamente nel browser, in locale, senza inviare dati a server esterni.
+
+---
+
+## Funzionalità principali
+
+- **Gestione progetti (`.json`):** salvataggio, apertura, duplicazione, elenco dei file recenti e aggiornamento automatico dei progetti di versioni precedenti.
+- **Analisi dei campioni:**
+  - Modalità **Standard** e modalità gravimetrica **Solidi Sospesi Totali (SST)**.
+  - Statistiche descrittive, test di normalità (**Shapiro-Wilk**) e rilevazione outlier (**Grubbs**, **Dixon**, **Huber**).
+- **Incertezza di preparazione:** preparazione di soluzioni di taratura, *matrix spike* (con supporto a materiale unico, codice prodotto e lotto) e catene di trattamenti (diluizione, estrazione con matraccio o pipetta, concentrazione).
+- **Incertezza di taratura:** metodo del **Fattore di Risposta (RF)** e controllo di taratura (**ICV**).
+- **Incertezza estesa e massima garantita:** combinazione dei contributi con formula di Welch-Satterthwaite e fattore di copertura *k*.
+- **Librerie personalizzabili:** gestione di vetreria, pipette, bilance e metodi/criteri (salvati nel browser ed esportabili/importabili in `.json`).
+- **Reportistica:** report singolo (esteso o compatto) e multiprogetto esportabili in **PDF**, **Excel** e **Word**.
+- **Verifica validazione:** 10 casi di test integrati (Eurachem, Unichim e sintetici) con dettaglio dei passaggi di calcolo.
+
+---
+
+## Come usare l'applicazione
+
+Non è richiesta alcuna installazione:
+
+1. Scarica (o clona) questo repository sul tuo computer.
+2. Apri il file `index.html` con un browser moderno (Chrome, Edge, Firefox).
+
+---
+
+## Documentazione
+
+- **[Guida Utente (`GUIDA_UTENTE.md`)](GUIDA_UTENTE.md)** — Istruzioni passo-passo per l'uso quotidiano dell'applicazione.
+- **[Manuale Tecnico (`MANUALE_TECNICO.md`)](MANUALE_TECNICO.md)** — Formule matematiche, riferimenti normativi e dettaglio dei test di validazione.
+
+---
+
+## Struttura principale dei file
+
+| File / Cartella | Descrizione |
+| :--- | :--- |
+| `index.html` | Pagina principale e interfaccia utente dell'applicazione |
+| `script.js` | Logica applicativa, calcoli statistici, incertezza, reportistica e validazione |
+| `style.css` | Stili personalizzati dell'interfaccia |
+| `lib/docx.min.js` | Libreria locale per l'esportazione dei report in formato Word (`.docx`) |
+| `GUIDA_UTENTE.md` | Guida operativa per l'utente |
+| `MANUALE_TECNICO.md` | Documentazione matematica e tecnica |
+| `unccalib.py` | Script Python standalone per il calcolo dell'incertezza da retta dei minimi quadrati |
+| `test_project.json` | Progetto di esempio in formato JSON |
