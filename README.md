@@ -13,7 +13,7 @@ Tutti i calcoli vengono eseguiti direttamente nel browser, in locale, senza invi
   - Modalità **Standard** e modalità gravimetrica **Solidi Sospesi Totali (SST)**.
   - Statistiche descrittive, test di normalità (**Shapiro-Wilk**) e rilevazione outlier (**Grubbs**, **Dixon**, **Huber**).
 - **Incertezza di preparazione:** preparazione di soluzioni di taratura, *matrix spike* (con supporto a materiale unico, codice prodotto e lotto) e catene di trattamenti (diluizione, estrazione con matraccio o pipetta, concentrazione).
-- **Incertezza di taratura:** metodo del **Fattore di Risposta (RF)** e controllo di taratura (**ICV**).
+- **Incertezza di taratura:** metodo della **Retta dei Minimi Quadrati** (regressione lineare multi-punto), metodo del **Fattore di Risposta (RF)** e controllo di taratura (**ICV**).
 - **Incertezza estesa e massima garantita:** combinazione dei contributi con formula di Welch-Satterthwaite e fattore di copertura *k*.
 - **Librerie personalizzabili:** gestione di vetreria, pipette, bilance e metodi/criteri (salvati nel browser ed esportabili/importabili in `.json`).
 - **Reportistica:** report singolo (esteso o compatto) e multiprogetto esportabili in **PDF**, **Excel** e **Word**.
