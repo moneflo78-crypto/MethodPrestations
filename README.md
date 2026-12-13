@@ -49,3 +49,5 @@ Non è richiesta alcuna installazione:
 | `MANUALE_TECNICO.md` | Documentazione matematica e tecnica |
 | `unccalib.py` | Script Python standalone per il calcolo dell'incertezza da retta dei minimi quadrati |
 | `test_project.json` | Progetto di esempio in formato JSON |
+| `tests/verify_app.py` | Script di verifica automatica (avvio pulito, tutti i test di validazione e salvataggio automatico) |
+| `.github/workflows/ci-validation.yml` | Controllo automatico su GitHub Actions eseguito a ogni modifica/proposta |

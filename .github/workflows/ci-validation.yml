@@ -1,0 +1,42 @@
+name: Controllo Qualità e Validazione Automatica
+
+on:
+  pull_request:
+    branches: [feat/initial-project-structure, main]
+  push:
+    branches: [feat/initial-project-structure, main]
+  workflow_dispatch:
+
+jobs:
+  verifica-validazione:
+    name: Sintassi, 10 Test di Validazione e Bozza Automatica
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Scarica il codice del repository
+        uses: actions/checkout@v4
+
+      - name: Configura Node.js e controlla la sintassi di script.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Controllo sintassi JavaScript
+        run: node --check script.js
+
+      - name: Configura Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Controllo sintassi script Python
+        run: python3 -m py_compile unccalib.py tests/verify_app.py
+
+      - name: Installa Playwright e Chromium
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+
+      - name: Esegui tutti i test di validazione e verifica salvataggio automatico
+        run: python3 tests/verify_app.py
