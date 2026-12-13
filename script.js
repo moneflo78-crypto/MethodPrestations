@@ -9,7 +9,9 @@ const VALIDATION_TEST_CASES = [
     {
         id: 'eurachem_example_a1',
         name: "Eurachem Guide - Esempio A1: Retta di Taratura",
-        description: "Questo test replica l'esempio A1 della guida Eurachem 'The Fitness for Purpose of Analytical Methods' (2nd ed. 2014), pag. 104. Verifica il calcolo dell'incertezza di taratura da una retta dei minimi quadrati, applicando gli arrotondamenti intermedi specificati per garantire la confrontabilità dei risultati.",
+        category: "Taratura",
+        reference: "Eurachem Guide 'The Fitness for Purpose of Analytical Methods' (2nd ed. 2014), Esempio A1, pag. 104",
+        description: "Questo test replica l'esempio A1 della guida Eurachem 'The Fitness for Purpose of Analytical Methods' (2nd ed. 2014), pag. 104. Verifica il calcolo della retta dei minimi quadrati e dell'incertezza di taratura utilizzando le funzioni reali del programma (calculateRegressionLine e calculateUncertaintyForSample).",
         type: 'regression',
         inputs: {
             cal_x: [0, 20, 40, 60, 80, 100], // mg/l
@@ -18,16 +20,12 @@ const VALIDATION_TEST_CASES = [
             sample_p: 3
         },
         roundingRules: {
-            // Specifica il numero di cifre decimali per ogni calcolo intermedio
-            Sxx: 2,
-            Syy: 2,
-            Sxy: 2,
+            // Specifica le cifre significative / decimali per il confronto con i valori attesi
             slope_b: 6, // 6 cifre significative
-            intercept_a: 3,
-            s_yx: 4,
-            y_medio_cal: 3,
-            x_k: 2,
-            ux: 2
+            intercept_a: 3, // 3 decimali
+            s_yx: 4, // 4 cifre significative
+            x_k: 2, // 2 decimali
+            ux: 2 // 2 decimali
         },
         expectedResults: {
             // Valori attesi dopo aver applicato le regole di arrotondamento.
@@ -38,12 +36,15 @@ const VALIDATION_TEST_CASES = [
             s_yx: 2.25,
             x_k: 43.73,
             ux: 1.58
-        }
+        },
+        passCondition: "Il test è superato se tutti i parametri calcolati dal motore di regressione, arrotondati alle cifre di riferimento della guida, coincidono esattamente con i valori attesi."
     },
     {
         id: 'unichim_179_1_esempio_1',
         name: "Unichim 179/1 - Esempio 1: Test di Normalità Shapiro-Wilk",
-        description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica il calcolo del test di normalità di Shapiro-Wilk con i dati di letteratura, confrontando la statistica W e il parametro kp calcolati.",
+        category: "Normalità e Outlier",
+        reference: "Unichim 179/1 (Ed. 2011), Esempio 1, par. 12",
+        description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica la funzione reale shapiroWilk confrontando S², b, la statistica W e il parametro kp calcolati con i valori di letteratura.",
         type: 'shapiro-wilk',
         inputs: {
             data: [0.72, 0.73, 0.73, 0.75, 0.76, 0.80, 0.78, 0.80, 0.74, 0.74, 0.63, 0.64]
@@ -59,12 +60,15 @@ const VALIDATION_TEST_CASES = [
             b: 0.1670,
             W: 0.880,
             kp: -1.331
-        }
+        },
+        passCondition: "Il test è superato se tutti i parametri calcolati da shapiroWilk (S², b, W, kp) hanno una differenza relativa <= 1% rispetto ai valori attesi."
     },
     {
         id: 'unichim_179_1_huber_test',
         name: "Unichim 179/1 - Esempio 1: Test di Huber (Mediana, MAD e anomalie)",
-        description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica il calcolo della Mediana e della MAD con una tolleranza dell'1% e l'identificazione di dati anomali con il test di Huber. Il test verifica che i valori specificati (0.63 e 0.64) non rispettino la disequazione, confermandoli come anomali.",
+        category: "Normalità e Outlier",
+        reference: "Unichim 179/1 (Ed. 2011), Esempio 1, par. 12",
+        description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica il calcolo reale della Mediana, della MAD e l'identificazione dei dati anomali (0.63 e 0.64) tramite la funzione di Huber del programma.",
         type: 'huber-mad',
         inputs: {
             data: [0.72, 0.73, 0.73, 0.75, 0.76, 0.80, 0.78, 0.80, 0.74, 0.74, 0.63, 0.64],
@@ -74,12 +78,15 @@ const VALIDATION_TEST_CASES = [
         expectedResults: {
             median: 0.74,
             mad: 0.02
-        }
+        },
+        passCondition: "Il test è superato se Mediana e MAD hanno una differenza relativa <= 1% rispetto all'atteso e se i valori 0.63 e 0.64 vengono identificati come anomali (> 4.5)."
     },
     {
         id: 'unichim_179_1_grubbs_test',
         name: "Unichim 179/1 - Esempio 1: Test di Grubbs per dati anomali",
-        description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica il calcolo della statistica di Grubbs per l'identificazione di un valore anomalo (0.63). Il test verifica che il valore G calcolato sia inferiore al valore critico, indicando che il dato non è un outlier secondo questo specifico test.",
+        category: "Normalità e Outlier",
+        reference: "Unichim 179/1 (Ed. 2011), Esempio 1, par. 12",
+        description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica il calcolo reale della statistica G di Grubbs e il confronto con il valore critico per verificare che 0.63 non sia un outlier.",
         type: 'grubbs',
         inputs: {
             data: [0.72, 0.73, 0.73, 0.75, 0.76, 0.80, 0.78, 0.80, 0.74, 0.74, 0.63, 0.64],
@@ -91,12 +98,15 @@ const VALIDATION_TEST_CASES = [
             G_calculated: 1.955,
             G_critical: 2.412,
             is_outlier: false
-        }
+        },
+        passCondition: "Il test è superato se Media, Deviazione Standard e G calcolato hanno una differenza relativa <= 1%, G critico coincide esattamente e l'esito (È Outlier) corrisponde all'atteso."
     },
     {
         id: 'unichim_179_1_dixon_test',
         name: "Unichim 179/1 - Esempio 1: Test di Dixon per dati anomali",
-        description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica il calcolo della statistica Q di Dixon per l'identificazione del valore minimo (0.63) come potenziale anomalo. Il test verifica che Q calcolato sia inferiore al valore critico, portando a un risultato corretto di non anomalia.",
+        category: "Normalità e Outlier",
+        reference: "Unichim 179/1 (Ed. 2011), Esempio 1, par. 12",
+        description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica il calcolo reale della statistica Q di Dixon per il valore minimo (0.63), confermando che è inferiore al valore critico (non anomalo).",
         type: 'dixon',
         inputs: {
             data: [0.72, 0.73, 0.73, 0.75, 0.76, 0.80, 0.78, 0.80, 0.74, 0.74, 0.63, 0.64],
@@ -106,12 +116,15 @@ const VALIDATION_TEST_CASES = [
             Q_calculated: 0.0588,
             Q_critical: 0.479,
             is_outlier: false
-        }
+        },
+        passCondition: "Il test è superato se Q calcolato ha una differenza relativa <= 1% rispetto all'atteso, Q critico coincide esattamente e il risultato del test (È Outlier) è corretto."
     },
     {
         id: 'unichim_179_1_descriptive_stats',
         name: "Unichim 179/1 - Esempio 1: Statistiche Descrittive",
-        description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica il calcolo dei parametri di statistica descrittiva (media, deviazione standard, limite di ripetibilità) con una tolleranza dell'1% rispetto ai valori di letteratura.",
+        category: "Statistica di Base",
+        reference: "Unichim 179/1 (Ed. 2011), Esempio 1, par. 12",
+        description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica il calcolo reale di Media, Deviazione Standard e Limite di Ripetibilità (r) tramite la stessa funzione usata nell'analisi campioni.",
         type: 'descriptive-stats',
         inputs: {
             data: [0.72, 0.73, 0.73, 0.75, 0.76, 0.80, 0.78, 0.80, 0.74, 0.74]
@@ -120,11 +133,14 @@ const VALIDATION_TEST_CASES = [
             mean: 0.755,
             std_dev: 0.029,
             repeatability_limit: 0.093
-        }
+        },
+        passCondition: "Il test è superato se Media, Deviazione Standard e Limite di Ripetibilità (r) hanno una differenza relativa <= 1% rispetto ai valori di letteratura."
     },
     {
         id: 'synthetic_response_factor',
         name: "Test Sintetico: Incertezza da Fattore di Risposta",
+        category: "Taratura",
+        reference: "Caso sintetico di verifica interna (Fattore di Risposta + ICV)",
         description: "Verifica il calcolo dell'incertezza di taratura utilizzando il metodo del Fattore di Risposta. Il test controlla se l'applicazione seleziona correttamente il valore maggiore tra l'incertezza derivata dal criterio di accettabilità e quella derivata dal criterio ICV.",
         type: 'response-factor',
         inputs: {
@@ -136,11 +152,14 @@ const VALIDATION_TEST_CASES = [
             utaratura_perc: 2.887, // 5 / sqrt(3)
             u_final_rel_perc: 8.660, // 15 / sqrt(3) (ICV wins)
             u_final_abs: 4.33
-        }
+        },
+        passCondition: "Il test è superato se gli scarti assoluti sono < 0.001 per le incertezze percentuali (u_taratura%, u_finale%) e < 0.01 per l'incertezza assoluta (u_finale)."
     },
     {
         id: 'synthetic_sst',
         name: "Test Sintetico: Incertezza SST (Solidi Sospesi Totali)",
+        category: "Incertezza Estesa",
+        reference: "Caso sintetico di verifica interna (Gravimetria SST)",
         description: "Verifica la logica di calcolo specifica per l'analisi SST, che combina l'incertezza del peso netto (derivata dai parametri della bilancia alpha/beta), l'incertezza del volume (vetreria) e la ripetibilità. Il test simula una pesata e un volume noti per verificare il back-calculation del peso netto e l'aggregazione corretta.",
         type: 'sst-analysis',
         inputs: {
@@ -157,11 +176,14 @@ const VALIDATION_TEST_CASES = [
             u_c_rel: 0.02500, // sqrt(u_V^2 + u_Wnet^2 + u_r^2) approx u_r
             U_rel_perc: 5.00,
             U_abs: 25.00
-        }
+        },
+        passCondition: "Il test è superato se gli scarti assoluti sono < 1e-7 per i contributi relativi (u_Volume, u_PesoNetto) e < 0.01 per le incertezze estese (U% e U assoluta)."
     },
     {
         id: 'synthetic_treatment_dilution',
         name: "Test Sintetico: Catena di Trattamento (Diluizione)",
+        category: "Preparazione Campioni",
+        reference: "Caso sintetico di verifica interna (Diluizione Pipetta + Matraccio)",
         description: "Verifica la propagazione dell'incertezza attraverso un passaggio di diluizione (Pipetta -> Matraccio). Il test calcola l'incertezza composta relativa combinando i contributi della pipetta e del matraccio.",
         type: 'treatment-dilution',
         inputs: {
@@ -173,15 +195,17 @@ const VALIDATION_TEST_CASES = [
         },
         expectedResults: {
             final_conc: 100,
-            u_pipette_rel: 0.00125, // 0.25% / 2 (k=2 assumed in lib usually) -> wait, lib usually gives U_rel% (k=2). Code uses _get_pipette... which returns U% and u_abs.
-            // Let's assume U_rel% from input is Expanded. u_rel = 0.25/2 = 0.125% = 0.00125
+            u_pipette_rel: 0.00125, // U_rel% (k=2) = 0.25% -> u_rel = 0.125% = 0.00125
             u_flask_rel: 0.000577, // (0.1 / sqrt(3)) / 100
             final_u_rel_perc: 0.1376 // sqrt(0.00125^2 + 0.000577^2) * 100
-        }
+        },
+        passCondition: "Il test è superato se gli scarti assoluti tra calcolato e atteso sono < 0.001 sia per la concentrazione finale sia per l'incertezza combinata relativa (%)."
     },
     {
         id: 'synthetic_expanded_uncertainty',
         name: "Test Sintetico: Incertezza Estesa (Aggregazione)",
+        category: "Incertezza Estesa",
+        reference: "Caso sintetico di verifica interna (Welch-Satterthwaite)",
         description: "Verifica l'algoritmo di aggregazione finale dell'incertezza (Root Sum Square) e il calcolo dei gradi di libertà effettivi (Welch-Satterthwaite) per determinare il fattore di copertura k.",
         type: 'expanded-uncertainty',
         inputs: {
@@ -194,10 +218,11 @@ const VALIDATION_TEST_CASES = [
         },
         expectedResults: {
             u_c_rel: 0.05590, // sqrt(0.05^2 + 0.02^2 + 0.015^2)
-            v_eff: 13, // See calculation in plan
+            v_eff: 13,
             k: 2.160, // T value for v=13
             U_rel_perc: 12.07 // 2.160 * 5.590
-        }
+        },
+        passCondition: "Il test è superato se v_eff (parte intera) coincide esattamente con l'atteso, lo scarto assoluto su k è < 0.001 e lo scarto assoluto su U% è < 0.01."
     }
 ];
 
@@ -230,9 +255,9 @@ function shapiroWilk(data) {
     const sorted = data.slice().sort((a, b) => a - b);
     const n = sorted.length;
     if (n < 3 || n > 26) return { W: NaN, kp: NaN, error: "Calcolo supportato per campioni da 3 a 26 dati." };
-    const mean = data.reduce((a, b) => a + b) / n;
+    const mean = data.reduce((a, b) => a + b, 0) / n;
     const S2 = data.reduce((acc, val) => acc + (val - mean) * (val - mean), 0);
-    if (S2 < 1e-19) return { W: 1, kp: Infinity, isNormal: true };
+    if (S2 < 1e-19) return { W: 1, kp: Infinity, isNormal: true, mean, S2, b: 0, sorted, coeffs: kp_coeffs_table[n] };
     const a_half = a_coeffs_table[n];
     const a = new Array(n);
     for(let i=0; i < Math.ceil(n/2); i++) { a[i] = -a_half[i]; a[n-1-i] = a_half[i]; }
@@ -242,7 +267,16 @@ function shapiroWilk(data) {
     const W_prime = Math.min(W, 1.0);
     const {g, e, f} = kp_coeffs_table[n];
     const kp = g + e * Math.log((W_prime - f) / (1 - W_prime));
-    return { W: W_prime, kp: isNaN(kp) ? Infinity : kp, isNormal: kp > -1.645 };
+    return {
+        W: W_prime,
+        kp: isNaN(kp) ? Infinity : kp,
+        isNormal: kp > -1.645,
+        mean,
+        S2,
+        b: term,
+        sorted,
+        coeffs: { g, e, f }
+    };
 }
 
 function median(data) {
@@ -252,20 +286,28 @@ function median(data) {
     return sorted.length % 2 !== 0 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-function hubersTest(data) {
-    if (data.length < 3) return [];
+function calculateHubersTestDetails(data, threshold = 4.5) {
+    if (data.length < 3) {
+        return { median: NaN, mad: NaN, deviations: [], threshold, outliers: [] };
+    }
     const med = median(data);
     const deviations = data.map(d => Math.abs(d - med));
     const mad = median(deviations);
-    if (mad < 1e-9) return [];
-    const threshold = 4.5;
+    if (mad < 1e-9) {
+        return { median: med, mad, deviations, threshold, outliers: [] };
+    }
     const outliers = [];
     data.forEach((value, index) => {
-        if ((Math.abs(value - med) / mad) > threshold) {
-            outliers.push({ value, index });
+        const statistic = Math.abs(value - med) / mad;
+        if (statistic > threshold) {
+            outliers.push({ value, index, statistic });
         }
     });
-    return outliers;
+    return { median: med, mad, deviations, threshold, outliers };
+}
+
+function hubersTest(data) {
+    return calculateHubersTestDetails(data, 4.5).outliers.map(({ value, index }) => ({ value, index }));
 }
 
 const DIXON_CRITICAL_VALUES = {
@@ -296,10 +338,10 @@ const DIXON_CRITICAL_VALUES = {
     26: { '0.05': 0.436, '0.01': 0.510 },
 };
 
-function dixonsTest(data) {
+function calculateDixonsTestDetails(data) {
     const n = data.length;
     if (n < 3 || n > 26) {
-        return [];
+        return { error: `Il test di Dixon non è applicabile per n=${n}.`, outliers: [] };
     }
 
     const sortedData = data
@@ -309,20 +351,25 @@ function dixonsTest(data) {
     const x = sortedData.map(d => d.value);
 
     const criticalValues = DIXON_CRITICAL_VALUES[n];
-    if (!criticalValues) return [];
+    if (!criticalValues) {
+        return { error: `Valori critici di Dixon non disponibili per n=${n}.`, outliers: [] };
+    }
 
     const q_crit_001 = criticalValues['0.01'];
     const q_crit_005 = criticalValues['0.05'];
 
-    let q_min, q_max;
+    let q_min, q_max, formulaType;
 
     if (n >= 3 && n <= 7) { // r10
+        formulaType = 'r10';
         q_min = (x[1] - x[0]) / (x[n - 1] - x[0]);
         q_max = (x[n - 1] - x[n - 2]) / (x[n - 1] - x[0]);
     } else if (n >= 8 && n <= 12) { // r11
+        formulaType = 'r11';
         q_min = (x[1] - x[0]) / (x[n - 2] - x[0]);
         q_max = (x[n - 1] - x[n - 2]) / (x[n - 1] - x[1]);
     } else { // n >= 13 && n <= 26 -> r22
+        formulaType = 'r22';
         q_min = (x[2] - x[0]) / (x[n - 3] - x[0]);
         q_max = (x[n - 1] - x[n - 3]) / (x[n - 1] - x[2]);
     }
@@ -341,22 +388,46 @@ function dixonsTest(data) {
         results.push({ value: sortedData[n-1].value, index: sortedData[n-1].index, status: 'disperso' });
     }
 
-    return results.filter((v,i,a)=>a.findIndex(t=>(t.index === v.index))===i);
+    const outliers = results.filter((v,i,a)=>a.findIndex(t=>(t.index === v.index))===i);
+    return {
+        n,
+        sortedValues: x,
+        q_min,
+        q_max,
+        q_crit_005,
+        q_crit_001,
+        formulaType,
+        outliers,
+        error: null
+    };
 }
 
-function grubbsTest(data) {
+function dixonsTest(data) {
+    return calculateDixonsTestDetails(data).outliers;
+}
+
+function calculateGrubbsTestDetails(data) {
     const n = data.length;
     if (n < 3 || n > 26) {
-        // Test not applicable or critical value not available for this sample size.
-        return [];
+        return { error: `Il test di Grubbs non è applicabile per n=${n}.`, outliers: [] };
     }
 
     const mean = ss.mean(data);
     const stdDev = ss.sampleStandardDeviation(data);
+    const criticalValue = GRUBBS_CRITICAL_VALUES_0_05[n];
 
     if (stdDev < 1e-9) {
-        // If standard deviation is zero, all values are the same, no outliers.
-        return [];
+        return {
+            n,
+            mean,
+            stdDev,
+            gStat: 0,
+            criticalValue,
+            suspectValue: data[0],
+            suspectIndex: 0,
+            outliers: [],
+            error: null
+        };
     }
 
     let maxDev = 0;
@@ -373,13 +444,45 @@ function grubbsTest(data) {
     });
 
     const gStat = maxDev / stdDev;
-    const criticalValue = GRUBBS_CRITICAL_VALUES_0_05[n];
+    const outliers = (gStat > criticalValue) ? [{ value: outlierValue, index: outlierIndex }] : [];
 
-    if (gStat > criticalValue) {
-        return [{ value: outlierValue, index: outlierIndex }];
-    }
+    return {
+        n,
+        mean,
+        stdDev,
+        gStat,
+        criticalValue,
+        suspectValue: outlierValue,
+        suspectIndex: outlierIndex,
+        outliers,
+        error: null
+    };
+}
 
-    return [];
+function grubbsTest(data) {
+    return calculateGrubbsTestDetails(data).outliers;
+}
+
+function calculateDescriptiveStatistics(data, nominalValue = null) {
+    const n = data.length;
+    const mean = n > 0 ? ss.mean(data) : 0;
+    const stdDev = n > 1 ? ss.sampleStandardDeviation(data) : 0;
+    const t_value = getTValue(n);
+    const repeatability_limit_r = n > 1 && t_value ? t_value * stdDev * Math.sqrt(2) : 0;
+
+    return {
+        n: n,
+        mean: mean,
+        max: n > 0 ? ss.max(data) : 0,
+        min: n > 0 ? ss.min(data) : 0,
+        stdDev: stdDev,
+        cv_percent: (mean !== 0 && n > 1) ? (stdDev / Math.abs(mean)) * 100 : 0,
+        t_value: t_value,
+        repeatability_limit_r: repeatability_limit_r,
+        repeatability_limit_r_percent: (mean !== 0 && n > 1) ? (repeatability_limit_r / Math.abs(mean)) * 100 : 0,
+        nominalValue: nominalValue,
+        recovery: (nominalValue !== null && nominalValue !== 0) ? (mean / nominalValue) * 100 : null
+    };
 }
 
 /**
@@ -428,314 +531,9 @@ function calculateRegressionLine(cal_x, cal_y) {
         s_yx: s_yx,
         r2: ss.rSquared(calibrationData, (x) => slope * x + intercept),
         n_cal: n,
+        x_medio_cal: x_medio,
         y_medio_cal: y_medio,
         sum_sq_diff_x_cal: sum_sq_diff_x
-    };
-}
-
-function executeDixonValidation(testCase) {
-    const { data, suspect_value } = testCase.inputs;
-    const { expectedResults } = testCase;
-    const n = data.length;
-
-    if (n < 3 || n > 26) {
-        return { error: `Il test di Dixon non è applicabile per n=${n}.` };
-    }
-
-    const sortedData = data.slice().sort((a, b) => a - b);
-    const x = sortedData;
-
-    let q_calculated;
-    // La formula cambia in base a n. Per n=12, si usa la statistica r11.
-    if (suspect_value === x[0]) {
-        if (n >= 3 && n <= 7) q_calculated = (x[1] - x[0]) / (x[n - 1] - x[0]); // r10
-        else if (n >= 8 && n <= 12) q_calculated = (x[1] - x[0]) / (x[n - 2] - x[0]); // r11
-        else q_calculated = (x[2] - x[0]) / (x[n - 3] - x[0]); // r22
-    } else if (suspect_value === x[n - 1]) {
-        if (n >= 3 && n <= 7) q_calculated = (x[n - 1] - x[n - 2]) / (x[n - 1] - x[0]); // r10
-        else if (n >= 8 && n <= 12) q_calculated = (x[n - 1] - x[n - 2]) / (x[n - 1] - x[1]); // r11
-        else q_calculated = (x[n - 1] - x[n - 3]) / (x[n - 1] - x[2]); // r22
-    } else {
-        return { error: `Il valore sospetto (${suspect_value}) non è né il minimo né il massimo dei dati.` };
-    }
-
-
-    const criticalValue = DIXON_CRITICAL_VALUES[n]['0.05'];
-
-    const comparison = {};
-    let allTestsPassed = true;
-
-    // 1. Verifica Q Calcolato
-    const expectedQ = expectedResults.Q_calculated;
-    const qRelDiff = Math.abs((q_calculated - expectedQ) / expectedQ);
-    const qPass = qRelDiff <= 0.01;
-    if (!qPass) allTestsPassed = false;
-    comparison['Q Calcolato'] = {
-        calculated: q_calculated.toPrecision(4),
-        expected: expectedQ.toPrecision(4),
-        pass: qPass,
-        difference: q_calculated - expectedQ
-    };
-
-    // 2. Verifica Q Critico
-    const expectedCriticalQ = expectedResults.Q_critical;
-    const criticalQPass = criticalValue === expectedCriticalQ;
-    if (!criticalQPass) allTestsPassed = false;
-    comparison['Q Critico (α=0.05)'] = {
-        calculated: criticalValue.toString(),
-        expected: expectedCriticalQ.toString(),
-        pass: criticalQPass,
-        difference: criticalValue - expectedCriticalQ
-    };
-
-    // 3. Verifica il risultato del test
-    const isOutlier = q_calculated > criticalValue;
-    const expectedIsOutlier = expectedResults.is_outlier;
-    const outlierPass = isOutlier === expectedIsOutlier;
-    if (!outlierPass) allTestsPassed = false;
-    comparison['È Outlier'] = {
-        calculated: isOutlier.toString(),
-        expected: expectedIsOutlier.toString(),
-        pass: outlierPass,
-        difference: NaN
-    };
-
-    const calculationSteps = [
-        {
-            step: "Ordinamento Dati",
-            formula: "-",
-            value: sortedData.join(", "),
-            notes: "Dati ordinati in modo crescente"
-        },
-        {
-            step: "Statistica Q",
-            formula: "Formula dipendente da n",
-            value: q_calculated.toFixed(4),
-            notes: `Calcolato per \\(x_{sospetto}=${suspect_value}\\) con \\(n=${n}\\)`
-        },
-        {
-            step: "Valore Critico Q (5%)",
-            formula: "-",
-            value: criticalValue.toString(),
-            notes: `Per \\(n=${n}\\)`
-        },
-        {
-            step: "Confronto",
-            formula: "$$Q_{calc} > Q_{crit}$$",
-            value: isOutlier ? "Outlier" : "Non outlier"
-        }
-    ];
-
-     return {
-        testId: testCase.id,
-        testName: testCase.name,
-        inputs: { data: data },
-        comparison: comparison,
-        allPassed: allTestsPassed,
-        calculationSteps: calculationSteps,
-        passCondition: `Il test è superato se Q calcolato ha una differenza relativa <= 1% rispetto all'atteso, Q critico è corretto e il risultato del test (È Outlier) è corretto.`,
-        error: null
-    };
-}
-
-function executeDescriptiveStatsValidation(testCase) {
-    const { data } = testCase.inputs;
-    const { expectedResults } = testCase;
-    const n = data.length;
-
-    if (n < 2) {
-        return { error: `Sono necessari almeno 2 dati per calcolare la deviazione standard.` };
-    }
-
-    const comparison = {};
-    let allTestsPassed = true;
-
-    // 1. Calcola e verifica la media
-    const calculatedMean = ss.mean(data);
-    const expectedMean = expectedResults.mean;
-    const meanRelDiff = Math.abs((calculatedMean - expectedMean) / expectedMean);
-    const meanPass = meanRelDiff <= 0.01;
-    if (!meanPass) allTestsPassed = false;
-    comparison['Media'] = {
-        calculated: calculatedMean.toPrecision(5),
-        expected: expectedMean.toPrecision(5),
-        pass: meanPass,
-        difference: calculatedMean - expectedMean
-    };
-
-    // 2. Calcola e verifica la deviazione standard
-    const calculatedStdDev = ss.sampleStandardDeviation(data);
-    const expectedStdDev = expectedResults.std_dev;
-    const stdDevRelDiff = Math.abs((calculatedStdDev - expectedStdDev) / expectedStdDev);
-    const stdDevPass = stdDevRelDiff <= 0.01;
-    if (!stdDevPass) allTestsPassed = false;
-    comparison['Deviazione Standard (s)'] = {
-        calculated: calculatedStdDev.toPrecision(4),
-        expected: expectedStdDev.toPrecision(4),
-        pass: stdDevPass,
-        difference: calculatedStdDev - expectedStdDev
-    };
-
-    // 3. Calcola e verifica il limite di ripetibilità (r)
-    const tValue = getStudentTValue(n - 1); // Usa la funzione helper esistente per i gradi di libertà
-    const calculatedRepeatability = tValue * calculatedStdDev * Math.sqrt(2);
-    const expectedRepeatability = expectedResults.repeatability_limit;
-    const rRelDiff = Math.abs((calculatedRepeatability - expectedRepeatability) / expectedRepeatability);
-    const rPass = rRelDiff <= 0.01;
-    if (!rPass) allTestsPassed = false;
-    comparison['Limite di Ripetibilità (r)'] = {
-        calculated: calculatedRepeatability.toPrecision(4),
-        expected: expectedRepeatability.toPrecision(4),
-        pass: rPass,
-        difference: calculatedRepeatability - expectedRepeatability
-    };
-
-    const calculationSteps = [
-        {
-            step: "Media",
-            formula: "$$\\bar{x} = \\frac{\\sum x_i}{n}$$",
-            value: calculatedMean.toFixed(5)
-        },
-        {
-            step: "Deviazione Standard (s)",
-            formula: "$$s = \\sqrt{\\frac{\\sum (x_i - \\bar{x})^2}{n-1}}$$",
-            value: calculatedStdDev.toFixed(5)
-        },
-        {
-            step: "t di Student",
-            formula: "$$t_{95\\%, n-1}$$",
-            value: tValue.toFixed(3),
-            notes: `Per \\(n-1=${n-1}\\) g.d.l.`
-        },
-        {
-            step: "Limite di Ripetibilità (r)",
-            formula: "$$r = t \\cdot s \\cdot \\sqrt{2}$$",
-            value: calculatedRepeatability.toFixed(5)
-        }
-    ];
-
-    return {
-        testId: testCase.id,
-        testName: testCase.name,
-        inputs: { data: data },
-        comparison: comparison,
-        allPassed: allTestsPassed,
-        calculationSteps: calculationSteps,
-        passCondition: `Il test è superato se tutti i parametri calcolati hanno una differenza relativa <= 1% rispetto al valore atteso.`,
-        error: null
-    };
-}
-
-function executeGrubbsValidation(testCase) {
-    const { data, suspect_value } = testCase.inputs;
-    const { expectedResults } = testCase;
-    const n = data.length;
-
-    const comparison = {};
-    let allTestsPassed = true;
-
-    // 1. Calcola e verifica la media
-    const calculatedMean = ss.mean(data);
-    const expectedMean = expectedResults.mean;
-    const meanRelDiff = Math.abs((calculatedMean - expectedMean) / expectedMean);
-    const meanPass = meanRelDiff <= 0.01;
-    if (!meanPass) allTestsPassed = false;
-    comparison['Media'] = {
-        calculated: calculatedMean.toPrecision(6),
-        expected: expectedMean.toPrecision(6),
-        pass: meanPass,
-        difference: calculatedMean - expectedMean
-    };
-
-    // 2. Calcola e verifica la deviazione standard
-    const calculatedStdDev = ss.sampleStandardDeviation(data);
-    const expectedStdDev = expectedResults.std_dev;
-    const stdDevRelDiff = Math.abs((calculatedStdDev - expectedStdDev) / expectedStdDev);
-    const stdDevPass = stdDevRelDiff <= 0.01;
-    if (!stdDevPass) allTestsPassed = false;
-    comparison['Deviazione Standard'] = {
-        calculated: calculatedStdDev.toPrecision(6),
-        expected: expectedStdDev.toPrecision(6),
-        pass: stdDevPass,
-        difference: calculatedStdDev - expectedStdDev
-    };
-
-    // 3. Calcola e verifica la statistica G
-    const calculatedG = Math.abs(suspect_value - calculatedMean) / calculatedStdDev;
-    const expectedG = expectedResults.G_calculated;
-    const gRelDiff = Math.abs((calculatedG - expectedG) / expectedG);
-    const gPass = gRelDiff <= 0.01;
-    if (!gPass) allTestsPassed = false;
-    comparison['G Calcolato'] = {
-        calculated: calculatedG.toPrecision(6),
-        expected: expectedG.toPrecision(6),
-        pass: gPass,
-        difference: calculatedG - expectedG
-    };
-
-    // 4. Verifica il valore G critico
-    const criticalG = GRUBBS_CRITICAL_VALUES_0_05[n];
-    const expectedCriticalG = expectedResults.G_critical;
-    const criticalGPass = criticalG === expectedCriticalG;
-    if (!criticalGPass) allTestsPassed = false;
-    comparison['G Critico'] = {
-        calculated: criticalG.toString(),
-        expected: expectedCriticalG.toString(),
-        pass: criticalGPass,
-        difference: criticalG - expectedCriticalG
-    };
-
-    // 5. Verifica il risultato del test
-    const isOutlier = calculatedG > criticalG;
-    const expectedIsOutlier = expectedResults.is_outlier;
-    const outlierPass = isOutlier === expectedIsOutlier;
-    if (!outlierPass) allTestsPassed = false;
-    comparison['È Outlier'] = {
-        calculated: isOutlier.toString(),
-        expected: expectedIsOutlier.toString(),
-        pass: outlierPass,
-        difference: NaN
-    };
-
-    const calculationSteps = [
-        {
-            step: "Calcolo Media",
-            formula: "$$\\bar{x} = \\frac{\\sum x_i}{n}$$",
-            value: calculatedMean.toFixed(6)
-        },
-        {
-            step: "Calcolo Deviazione Standard",
-            formula: "$$s = \\sqrt{\\frac{\\sum (x_i - \\bar{x})^2}{n-1}}$$",
-            value: calculatedStdDev.toFixed(6)
-        },
-        {
-            step: "Statistica G",
-            formula: "$$G = \\frac{|x_{sospetto} - \\bar{x}|}{s}$$",
-            value: calculatedG.toFixed(6),
-            notes: `Per \\(x_{sospetto}=${suspect_value}\\)`
-        },
-        {
-            step: "Valore Critico G (5%)",
-            formula: "-",
-            value: criticalG.toString(),
-            notes: `Per \\(n=${n}\\)`
-        },
-        {
-            step: "Confronto",
-            formula: "$$G_{calc} > G_{crit}$$",
-            value: isOutlier ? "Outlier" : "Non outlier"
-        }
-    ];
-
-    return {
-        testId: testCase.id,
-        testName: testCase.name,
-        inputs: { data: data },
-        comparison: comparison,
-        allPassed: allTestsPassed,
-        calculationSteps: calculationSteps,
-        passCondition: `Il test è superato se i valori numerici hanno una differenza relativa <= 1% rispetto all'atteso e il risultato del test (È Outlier) è corretto.`,
-        error: null
     };
 }
 
@@ -1454,9 +1252,19 @@ function renderValidationUI() {
     const selectedTest = VALIDATION_TEST_CASES.find(t => t.id === appState.validation.selectedTestId);
 
     if (selectedTest) {
+        const categoryBadge = selectedTest.category
+            ? `<span class="inline-block text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 mr-2">${escapeHtml(selectedTest.category)}</span>`
+            : '';
+        const referenceHTML = selectedTest.reference
+            ? `<p class="text-xs text-gray-500 mt-1"><strong>Riferimento:</strong> ${escapeHtml(selectedTest.reference)}</p>`
+            : '';
         detailsContainer.innerHTML = `
-            <h4 class="font-semibold text-gray-800">Descrizione del Test</h4>
-            <p class="text-sm text-gray-600">${selectedTest.description}</p>
+            <div class="flex flex-wrap items-center mb-1">
+                ${categoryBadge}
+                <h4 class="font-semibold text-gray-800">Descrizione del Test</h4>
+            </div>
+            <p class="text-sm text-gray-600">${escapeHtml(selectedTest.description)}</p>
+            ${referenceHTML}
         `;
         detailsContainer.classList.remove('hidden');
         runBtn.disabled = false;
@@ -4385,29 +4193,8 @@ async function processSample(sample) {
             addLog('info', `Calcolo delle statistiche descrittive su ${finalData.length} punti dati finali.`);
 
             if (finalData.length > 0) {
-                const n = finalData.length;
-                const mean = n > 0 ? ss.mean(finalData) : 0;
-                const stdDev = n > 1 ? ss.sampleStandardDeviation(finalData) : 0;
-                const t_value = getTValue(n);
-                const repeatability_limit_r = n > 1 && t_value ? t_value * stdDev * Math.sqrt(2) : 0;
                 const nominalValue = (sample.expectedValue !== null && !isNaN(sample.expectedValue) && sample.expectedValue !== '') ? parseFloat(sample.expectedValue) : null;
-
-                // For SST, 'mean' is already Concentration (mg/L). For Standard, it's the raw value.
-                const calculatedConcentration = mean;
-
-                const stats = {
-                    n: n,
-                    mean: mean,
-                    max: n > 0 ? ss.max(finalData) : 0,
-                    min: n > 0 ? ss.min(finalData) : 0,
-                    stdDev: stdDev,
-                    cv_percent: (mean !== 0 && n > 1) ? (stdDev / Math.abs(mean)) * 100 : 0,
-                    t_value: t_value,
-                    repeatability_limit_r: repeatability_limit_r,
-                    repeatability_limit_r_percent: (mean !== 0 && n > 1) ? (repeatability_limit_r / Math.abs(mean)) * 100 : 0,
-                    nominalValue: nominalValue,
-                    recovery: (nominalValue !== null && nominalValue !== 0) ? (calculatedConcentration / nominalValue) * 100 : null
-                };
+                const stats = calculateDescriptiveStatistics(finalData, nominalValue);
                 appState.results[sample.id].statistics = stats;
 
                 addLog('result', `Statistiche calcolate: Media = ${stats.mean.toPrecision(6)}, Dev. Std. = ${stats.stdDev.toPrecision(6)}, n = ${stats.n}`);
@@ -6577,6 +6364,7 @@ function calculateExpandedUncertainty(sampleId, projectState) {
             return {
                 U_abs,
                 U_rel_perc,
+                u_c_rel,
                 k: k,
                 v_eff: Infinity,
                 contributions,
@@ -6688,6 +6476,7 @@ function calculateExpandedUncertainty(sampleId, projectState) {
         return {
             U_abs,
             U_rel_perc,
+            u_c_rel,
             k: k,
             v_eff: v_eff,
             contributions,
@@ -7250,6 +7039,81 @@ async function generateDocxReport(reportData) {
     document.body.removeChild(a);
 }
 
+// =================================================================================
+// --- MODULAR VALIDATION ENGINE ---
+// =================================================================================
+
+function getValidationExecutor(type) {
+    const executors = {
+        'regression': executeRegressionValidation,
+        'shapiro-wilk': executeShapiroWilkValidation,
+        'huber-mad': executeHuberMadValidation,
+        'grubbs': executeGrubbsValidation,
+        'dixon': executeDixonValidation,
+        'descriptive-stats': executeDescriptiveStatsValidation,
+        'response-factor': executeResponseFactorValidation,
+        'sst-analysis': executeSSTValidation,
+        'treatment-dilution': executeTreatmentValidation,
+        'expanded-uncertainty': executeExtendedUncertaintyValidation
+    };
+    return executors[type] || null;
+}
+
+function runValidationTestCase(testCase) {
+    if (!testCase) {
+        return { error: "Caso di test non trovato." };
+    }
+    const executor = getValidationExecutor(testCase.type);
+    if (!executor) {
+        return { error: `Tipo di test '${testCase.type}' non supportato.` };
+    }
+    try {
+        const result = executor(testCase);
+        if (!result || result.error) {
+            return {
+                testId: testCase.id,
+                testName: testCase.name,
+                category: testCase.category || 'Generale',
+                reference: testCase.reference || '',
+                allPassed: false,
+                error: result ? result.error : 'Risultato non valido.'
+            };
+        }
+        return {
+            ...result,
+            testId: testCase.id,
+            testName: testCase.name,
+            category: testCase.category || 'Generale',
+            reference: testCase.reference || '',
+            passCondition: result.passCondition || testCase.passCondition || ''
+        };
+    } catch (e) {
+        console.error(`Errore durante l'esecuzione del test di validazione '${testCase.id}':`, e);
+        return {
+            testId: testCase.id,
+            testName: testCase.name,
+            category: testCase.category || 'Generale',
+            reference: testCase.reference || '',
+            allPassed: false,
+            error: e.message
+        };
+    }
+}
+
+function runAllValidationTests() {
+    const results = VALIDATION_TEST_CASES.map(testCase => runValidationTestCase(testCase));
+    const passedCount = results.filter(r => r.allPassed && !r.error).length;
+    return {
+        timestamp: new Date().toISOString(),
+        appVersion: appState.version,
+        total: results.length,
+        passed: passedCount,
+        failed: results.length - passedCount,
+        allPassed: passedCount === results.length,
+        results
+    };
+}
+
 function actionRunValidationTest() {
     const testId = appState.validation.selectedTestId;
     if (!testId) return;
@@ -7262,50 +7126,319 @@ function actionRunValidationTest() {
         return;
     }
 
-    let results;
-    try {
-        if (testCase.type === 'regression') {
-            results = executeRegressionValidation(testCase);
-        } else if (testCase.type === 'shapiro-wilk') {
-            results = executeShapiroWilkValidation(testCase);
-        } else if (testCase.type === 'huber-mad') {
-            results = executeHuberMadValidation(testCase);
-        } else if (testCase.type === 'grubbs') {
-            results = executeGrubbsValidation(testCase);
-        } else if (testCase.type === 'dixon') {
-            results = executeDixonValidation(testCase);
-        } else if (testCase.type === 'descriptive-stats') {
-            results = executeDescriptiveStatsValidation(testCase);
-        } else if (testCase.type === 'response-factor') {
-            results = executeResponseFactorValidation(testCase);
-        } else if (testCase.type === 'sst-analysis') {
-            results = executeSSTValidation(testCase);
-        } else if (testCase.type === 'treatment-dilution') {
-            results = executeTreatmentValidation(testCase);
-        } else if (testCase.type === 'expanded-uncertainty') {
-            results = executeExtendedUncertaintyValidation(testCase);
-        } else {
-            results = { error: `Tipo di test '${testCase.type}' non supportato.` };
-        }
-    } catch (e) {
-        console.error(`Errore durante l'esecuzione del test di validazione '${testId}':`, e);
-        results = { error: e.message };
+    appState.validation.results = runValidationTestCase(testCase);
+    render();
+}
+
+function executeDixonValidation(testCase) {
+    const { data, suspect_value } = testCase.inputs;
+    const { expectedResults } = testCase;
+
+    const dixonDetails = calculateDixonsTestDetails(data);
+    if (dixonDetails.error) {
+        return { error: dixonDetails.error };
     }
 
+    const { n, sortedValues, q_min, q_max, q_crit_005, formulaType, outliers } = dixonDetails;
+    let q_calculated;
+    if (suspect_value === sortedValues[0]) {
+        q_calculated = q_min;
+    } else if (suspect_value === sortedValues[n - 1]) {
+        q_calculated = q_max;
+    } else {
+        return { error: `Il valore sospetto (${suspect_value}) non è né il minimo né il massimo dei dati.` };
+    }
 
-    appState.validation.results = results;
-    render();
+    const criticalValue = q_crit_005;
+    const comparison = {};
+    let allTestsPassed = true;
+
+    // 1. Verifica Q Calcolato
+    const expectedQ = expectedResults.Q_calculated;
+    const qRelDiff = Math.abs((q_calculated - expectedQ) / expectedQ);
+    const qPass = qRelDiff <= 0.01;
+    if (!qPass) allTestsPassed = false;
+    comparison['Q Calcolato'] = {
+        calculated: q_calculated.toPrecision(4),
+        expected: expectedQ.toPrecision(4),
+        pass: qPass,
+        difference: q_calculated - expectedQ
+    };
+
+    // 2. Verifica Q Critico
+    const expectedCriticalQ = expectedResults.Q_critical;
+    const criticalQPass = criticalValue === expectedCriticalQ;
+    if (!criticalQPass) allTestsPassed = false;
+    comparison['Q Critico (α=0.05)'] = {
+        calculated: criticalValue.toString(),
+        expected: expectedCriticalQ.toString(),
+        pass: criticalQPass,
+        difference: criticalValue - expectedCriticalQ
+    };
+
+    // 3. Verifica il risultato reale del test di Dixon
+    const isOutlier = outliers.some(o => o.value === suspect_value);
+    const expectedIsOutlier = expectedResults.is_outlier;
+    const outlierPass = isOutlier === expectedIsOutlier;
+    if (!outlierPass) allTestsPassed = false;
+    comparison['È Outlier'] = {
+        calculated: isOutlier.toString(),
+        expected: expectedIsOutlier.toString(),
+        pass: outlierPass,
+        difference: NaN
+    };
+
+    const calculationSteps = [
+        {
+            step: "Ordinamento Dati",
+            formula: "-",
+            value: sortedValues.join(", "),
+            notes: "Dati ordinati in modo crescente"
+        },
+        {
+            step: `Statistica Q (${formulaType})`,
+            formula: "Calcolata da calculateDixonsTestDetails",
+            value: q_calculated.toFixed(4),
+            notes: `Calcolato per \\(x_{sospetto}=${suspect_value}\\) con \\(n=${n}\\)`
+        },
+        {
+            step: "Valore Critico Q (5%)",
+            formula: "-",
+            value: criticalValue.toString(),
+            notes: `Per \\(n=${n}\\)`
+        },
+        {
+            step: "Confronto",
+            formula: "$$Q_{calc} > Q_{crit}$$",
+            value: isOutlier ? "Outlier" : "Non outlier"
+        }
+    ];
+
+    return {
+        testId: testCase.id,
+        testName: testCase.name,
+        inputs: { data: data, suspect_value: suspect_value },
+        comparison: comparison,
+        allPassed: allTestsPassed,
+        calculationSteps: calculationSteps,
+        passCondition: testCase.passCondition,
+        error: null
+    };
+}
+
+function executeDescriptiveStatsValidation(testCase) {
+    const { data } = testCase.inputs;
+    const { expectedResults } = testCase;
+
+    if (data.length < 2) {
+        return { error: `Sono necessari almeno 2 dati per calcolare la deviazione standard.` };
+    }
+
+    const stats = calculateDescriptiveStatistics(data);
+    const comparison = {};
+    let allTestsPassed = true;
+
+    // 1. Verifica Media
+    const calculatedMean = stats.mean;
+    const expectedMean = expectedResults.mean;
+    const meanRelDiff = Math.abs((calculatedMean - expectedMean) / expectedMean);
+    const meanPass = meanRelDiff <= 0.01;
+    if (!meanPass) allTestsPassed = false;
+    comparison['Media'] = {
+        calculated: calculatedMean.toPrecision(5),
+        expected: expectedMean.toPrecision(5),
+        pass: meanPass,
+        difference: calculatedMean - expectedMean
+    };
+
+    // 2. Verifica Deviazione Standard
+    const calculatedStdDev = stats.stdDev;
+    const expectedStdDev = expectedResults.std_dev;
+    const stdDevRelDiff = Math.abs((calculatedStdDev - expectedStdDev) / expectedStdDev);
+    const stdDevPass = stdDevRelDiff <= 0.01;
+    if (!stdDevPass) allTestsPassed = false;
+    comparison['Deviazione Standard (s)'] = {
+        calculated: calculatedStdDev.toPrecision(4),
+        expected: expectedStdDev.toPrecision(4),
+        pass: stdDevPass,
+        difference: calculatedStdDev - expectedStdDev
+    };
+
+    // 3. Verifica Limite di Ripetibilità (r)
+    const calculatedRepeatability = stats.repeatability_limit_r;
+    const expectedRepeatability = expectedResults.repeatability_limit;
+    const rRelDiff = Math.abs((calculatedRepeatability - expectedRepeatability) / expectedRepeatability);
+    const rPass = rRelDiff <= 0.01;
+    if (!rPass) allTestsPassed = false;
+    comparison['Limite di Ripetibilità (r)'] = {
+        calculated: calculatedRepeatability.toPrecision(4),
+        expected: expectedRepeatability.toPrecision(4),
+        pass: rPass,
+        difference: calculatedRepeatability - expectedRepeatability
+    };
+
+    const calculationSteps = [
+        {
+            step: "Media",
+            formula: "$$\\bar{x} = \\frac{\\sum x_i}{n}$$",
+            value: calculatedMean.toFixed(5)
+        },
+        {
+            step: "Deviazione Standard (s)",
+            formula: "$$s = \\sqrt{\\frac{\\sum (x_i - \\bar{x})^2}{n-1}}$$",
+            value: calculatedStdDev.toFixed(5)
+        },
+        {
+            step: "t di Student",
+            formula: "$$t_{95\\%, n-1}$$",
+            value: stats.t_value.toFixed(3),
+            notes: `Per \\(n-1=${stats.n - 1}\\) g.d.l.`
+        },
+        {
+            step: "Limite di Ripetibilità (r)",
+            formula: "$$r = t \\cdot s \\cdot \\sqrt{2}$$",
+            value: calculatedRepeatability.toFixed(5)
+        }
+    ];
+
+    return {
+        testId: testCase.id,
+        testName: testCase.name,
+        inputs: { data: data },
+        comparison: comparison,
+        allPassed: allTestsPassed,
+        calculationSteps: calculationSteps,
+        passCondition: testCase.passCondition,
+        error: null
+    };
+}
+
+function executeGrubbsValidation(testCase) {
+    const { data, suspect_value } = testCase.inputs;
+    const { expectedResults } = testCase;
+
+    const grubbsDetails = calculateGrubbsTestDetails(data);
+    if (grubbsDetails.error) {
+        return { error: grubbsDetails.error };
+    }
+
+    const { n, mean: calculatedMean, stdDev: calculatedStdDev, criticalValue: criticalG, outliers } = grubbsDetails;
+    const calculatedG = Math.abs(suspect_value - calculatedMean) / calculatedStdDev;
+    const comparison = {};
+    let allTestsPassed = true;
+
+    // 1. Verifica Media
+    const expectedMean = expectedResults.mean;
+    const meanRelDiff = Math.abs((calculatedMean - expectedMean) / expectedMean);
+    const meanPass = meanRelDiff <= 0.01;
+    if (!meanPass) allTestsPassed = false;
+    comparison['Media'] = {
+        calculated: calculatedMean.toPrecision(6),
+        expected: expectedMean.toPrecision(6),
+        pass: meanPass,
+        difference: calculatedMean - expectedMean
+    };
+
+    // 2. Verifica Deviazione Standard
+    const expectedStdDev = expectedResults.std_dev;
+    const stdDevRelDiff = Math.abs((calculatedStdDev - expectedStdDev) / expectedStdDev);
+    const stdDevPass = stdDevRelDiff <= 0.01;
+    if (!stdDevPass) allTestsPassed = false;
+    comparison['Deviazione Standard'] = {
+        calculated: calculatedStdDev.toPrecision(6),
+        expected: expectedStdDev.toPrecision(6),
+        pass: stdDevPass,
+        difference: calculatedStdDev - expectedStdDev
+    };
+
+    // 3. Verifica Statistica G
+    const expectedG = expectedResults.G_calculated;
+    const gRelDiff = Math.abs((calculatedG - expectedG) / expectedG);
+    const gPass = gRelDiff <= 0.01;
+    if (!gPass) allTestsPassed = false;
+    comparison['G Calcolato'] = {
+        calculated: calculatedG.toPrecision(6),
+        expected: expectedG.toPrecision(6),
+        pass: gPass,
+        difference: calculatedG - expectedG
+    };
+
+    // 4. Verifica G Critico
+    const expectedCriticalG = expectedResults.G_critical;
+    const criticalGPass = criticalG === expectedCriticalG;
+    if (!criticalGPass) allTestsPassed = false;
+    comparison['G Critico'] = {
+        calculated: criticalG.toString(),
+        expected: expectedCriticalG.toString(),
+        pass: criticalGPass,
+        difference: criticalG - expectedCriticalG
+    };
+
+    // 5. Verifica il risultato reale del test di Grubbs
+    const isOutlier = outliers.some(o => o.value === suspect_value);
+    const expectedIsOutlier = expectedResults.is_outlier;
+    const outlierPass = isOutlier === expectedIsOutlier;
+    if (!outlierPass) allTestsPassed = false;
+    comparison['È Outlier'] = {
+        calculated: isOutlier.toString(),
+        expected: expectedIsOutlier.toString(),
+        pass: outlierPass,
+        difference: NaN
+    };
+
+    const calculationSteps = [
+        {
+            step: "Calcolo Media",
+            formula: "$$\\bar{x} = \\frac{\\sum x_i}{n}$$",
+            value: calculatedMean.toFixed(6)
+        },
+        {
+            step: "Calcolo Deviazione Standard",
+            formula: "$$s = \\sqrt{\\frac{\\sum (x_i - \\bar{x})^2}{n-1}}$$",
+            value: calculatedStdDev.toFixed(6)
+        },
+        {
+            step: "Statistica G",
+            formula: "$$G = \\frac{|x_{sospetto} - \\bar{x}|}{s}$$",
+            value: calculatedG.toFixed(6),
+            notes: `Per \\(x_{sospetto}=${suspect_value}\\)`
+        },
+        {
+            step: "Valore Critico G (5%)",
+            formula: "-",
+            value: criticalG.toString(),
+            notes: `Per \\(n=${n}\\)`
+        },
+        {
+            step: "Confronto",
+            formula: "$$G_{calc} > G_{crit}$$",
+            value: isOutlier ? "Outlier" : "Non outlier"
+        }
+    ];
+
+    return {
+        testId: testCase.id,
+        testName: testCase.name,
+        inputs: { data: data, suspect_value: suspect_value },
+        comparison: comparison,
+        allPassed: allTestsPassed,
+        calculationSteps: calculationSteps,
+        passCondition: testCase.passCondition,
+        error: null
+    };
 }
 
 function executeHuberMadValidation(testCase) {
     const { data, values_to_check, threshold } = testCase.inputs;
     const { expectedResults } = testCase;
 
+    const huberDetails = calculateHubersTestDetails(data, threshold);
+    const { median: calculatedMedian, mad: calculatedMad, deviations, outliers } = huberDetails;
+
     const comparison = {};
     let allTestsPassed = true;
 
-    // 1. Calcola e verifica la Mediana
-    const calculatedMedian = median(data);
+    // 1. Verifica la Mediana calcolata dal motore reale
     const expectedMedian = expectedResults.median;
     const medianRelDiff = Math.abs((calculatedMedian - expectedMedian) / expectedMedian);
     const medianPass = medianRelDiff <= 0.01;
@@ -7318,9 +7451,7 @@ function executeHuberMadValidation(testCase) {
         difference: calculatedMedian - expectedMedian
     };
 
-    // 2. Calcola e verifica la MAD
-    const deviations = data.map(d => Math.abs(d - calculatedMedian));
-    const calculatedMad = median(deviations);
+    // 2. Verifica la MAD calcolata dal motore reale
     const expectedMad = expectedResults.mad;
     const madRelDiff = Math.abs((calculatedMad - expectedMad) / expectedMad);
     const madPass = madRelDiff <= 0.01;
@@ -7333,12 +7464,14 @@ function executeHuberMadValidation(testCase) {
         difference: calculatedMad - expectedMad
     };
 
-    // 3. Verifica i dati anomali
+    // 3. Verifica che i dati anomali attesi vengano effettivamente rilevati da Huber
     const outlierChecks = [];
     values_to_check.forEach(value => {
-        // Usa i valori calcolati di mediana e MAD per il test di anomalia
-        const huberStatistic = Math.abs(value - calculatedMedian) / calculatedMad;
-        const pass = huberStatistic > threshold; // Il test è superato se il valore è anomalo
+        const matchedOutlier = outliers.find(o => o.value === value);
+        const huberStatistic = matchedOutlier
+            ? matchedOutlier.statistic
+            : Math.abs(value - calculatedMedian) / calculatedMad;
+        const pass = Boolean(matchedOutlier) && huberStatistic > threshold;
 
         if (!pass) {
             allTestsPassed = false;
@@ -7377,7 +7510,7 @@ function executeHuberMadValidation(testCase) {
         },
         {
             step: "Verifica Anomalie",
-            formula: "$$\\frac{|x_i - \\text{Mediana}|}{\\text{MAD}} > 4.5$$",
+            formula: `$$\\frac{|x_i - \\text{Mediana}|}{\\text{MAD}} > ${threshold}$$`,
             value: outlierChecks.join("<br>")
         }
     ];
@@ -7385,11 +7518,11 @@ function executeHuberMadValidation(testCase) {
     return {
         testId: testCase.id,
         testName: testCase.name,
-        inputs: { data: data },
+        inputs: { data: data, values_to_check: values_to_check, threshold: threshold },
         comparison: comparison,
         allPassed: allTestsPassed,
         calculationSteps: calculationSteps,
-        passCondition: `Il test è superato se la Mediana e la MAD calcolate hanno una differenza relativa <= 1% rispetto all'atteso, e se i valori di test per le anomalie sono > ${threshold}.`,
+        passCondition: testCase.passCondition,
         error: null
     };
 }
@@ -7399,25 +7532,13 @@ function executeShapiroWilkValidation(testCase) {
     const rules = testCase.roundingRules;
     const n = data.length;
 
-    // --- Standard Calculation (full precision) ---
-    const mean = data.reduce((a, b) => a + b, 0) / data.length;
-    const S2 = data.reduce((acc, val) => acc + (val - mean) * (val - mean), 0);
-    const a_half = a_coeffs_table[n];
-    if (!a_half) throw new Error(`Coefficienti di Shapiro-Wilk non trovati per n=${n}.`);
+    // Chiama direttamente la funzione reale di produzione shapiroWilk(data)
+    const swResult = shapiroWilk(data);
+    if (swResult.error) {
+        return { error: swResult.error };
+    }
 
-    const a = new Array(n);
-    for(let i=0; i < Math.ceil(n/2); i++) { a[i] = -a_half[i]; a[n-1-i] = a_half[i]; }
-    if (n % 2 === 1) a[Math.floor(n/2)] = 0;
-
-    const sorted_data = data.slice().sort((a, b) => a - b);
-    const b = sorted_data.reduce((sum, val, i) => sum + a[i] * val, 0);
-
-    const W = (b * b) / S2;
-    const { g, e, f } = kp_coeffs_table[n];
-    if (!g || !e || !f) throw new Error(`Coefficienti Kp di Shapiro-Wilk non trovati per n=${n}.`);
-
-    const kp = g + e * Math.log((W - f) / (1 - W));
-
+    const { mean, S2, b, W, kp, sorted: sorted_data, coeffs } = swResult;
     const calculatedResults = { S2, b, W, kp };
 
     // --- Comparison and Formatting ---
@@ -7427,7 +7548,7 @@ function executeShapiroWilkValidation(testCase) {
         const expected = testCase.expectedResults[key];
         const calculated = calculatedResults[key];
 
-        // New pass/fail criterion: relative difference <= 1%
+        // Pass/fail criterion: relative difference <= 1%
         const relativeDifference = (expected !== 0) ? Math.abs((calculated - expected) / expected) : Math.abs(calculated - expected);
         const pass = relativeDifference <= 0.01;
 
@@ -7471,7 +7592,7 @@ function executeShapiroWilkValidation(testCase) {
             step: "Trasformazione Normalizzata (kp)",
             formula: "$$k_p = g + e \\cdot \\ln\\left(\\frac{W - f}{1 - W}\\right)$$",
             value: kp.toFixed(4),
-            notes: `Coefficienti per \\(n=${n}: g=${kp_coeffs_table[n].g}, e=${kp_coeffs_table[n].e}, f=${kp_coeffs_table[n].f}\\)`
+            notes: `Coefficienti per \\(n=${n}: g=${coeffs.g}, e=${coeffs.e}, f=${coeffs.f}\\)`
         }
     ];
 
@@ -7482,6 +7603,7 @@ function executeShapiroWilkValidation(testCase) {
         comparison: comparison,
         allPassed: allTestsPassed,
         calculationSteps: calculationSteps,
+        passCondition: testCase.passCondition,
         error: null
     };
 }
@@ -7489,57 +7611,18 @@ function executeShapiroWilkValidation(testCase) {
 function executeRegressionValidation(testCase) {
     const { cal_x, cal_y, sample_y_k, sample_p } = testCase.inputs;
     const rules = testCase.roundingRules;
-    const n = cal_x.length;
 
-    const calculated = {};
-    const intermediate = {}; // Per salvare i valori non arrotondati dove necessario
+    // Chiama direttamente le funzioni reali di produzione
+    const line = calculateRegressionLine(cal_x, cal_y);
+    const sampleUnc = calculateUncertaintyForSample(line, sample_y_k, sample_p);
 
-    // Basic sums using simple-statistics for consistency
-    const sum_x = ss.sum(cal_x);
-    const sum_y = ss.sum(cal_y);
-    const sum_xy = ss.sum(cal_x.map((x, i) => x * cal_y[i]));
-    const sum_x2 = ss.sum(cal_x.map(x => x * x));
-    const sum_y2 = ss.sum(cal_y.map(y => y * y));
-
-    // Intermediate calculations with specified rounding
-    intermediate.Sxx = sum_x2 - (sum_x * sum_x) / n;
-    intermediate.Syy = sum_y2 - (sum_y * sum_y) / n;
-    intermediate.Sxy = sum_xy - (sum_x * sum_y) / n;
-
-    const Sxx = parseFloat(intermediate.Sxx.toFixed(rules.Sxx));
-    const Syy = parseFloat(intermediate.Syy.toFixed(rules.Syy));
-    const Sxy = parseFloat(intermediate.Sxy.toFixed(rules.Sxy));
-
-    // Slope b (using toPrecision for significant figures)
-    intermediate.slope_b = Sxy / Sxx;
-    calculated.slope_b = parseFloat(intermediate.slope_b.toPrecision(rules.slope_b));
-
-    // Intercept a
-    const x_medio = ss.mean(cal_x);
-    const y_medio_unrounded = ss.mean(cal_y);
-    intermediate.intercept_a = y_medio_unrounded - calculated.slope_b * x_medio;
-    calculated.intercept_a = parseFloat(intermediate.intercept_a.toFixed(rules.intercept_a));
-
-    // s_yx (Standard deviation of the residuals)
-    const sum_sq_err = Syy - (Sxy * Sxy) / Sxx;
-    intermediate.s_yx = Math.sqrt(sum_sq_err / (n - 2));
-     // Eurachem example uses toPrecision for s_yx
-    calculated.s_yx = parseFloat(intermediate.s_yx.toPrecision(rules.s_yx));
-
-    // x_k (calculated concentration for the sample)
-    intermediate.x_k = (sample_y_k - calculated.intercept_a) / calculated.slope_b;
-    calculated.x_k = parseFloat(intermediate.x_k.toFixed(rules.x_k));
-
-    // ux (standard uncertainty)
-    // The Eurachem guide rounds y_medio here for the calculation, so we will too.
-    const y_medio_cal = parseFloat(y_medio_unrounded.toFixed(rules.y_medio_cal));
-    const term1 = 1 / sample_p;
-    const term2 = 1 / n;
-    const diff_y = sample_y_k - y_medio_cal;
-    const term3 = (diff_y * diff_y) / ((calculated.slope_b * calculated.slope_b) * Sxx);
-    const rootTerm = Math.sqrt(term1 + term2 + term3);
-    intermediate.ux = (calculated.s_yx / Math.abs(calculated.slope_b)) * rootTerm;
-    calculated.ux = parseFloat(intermediate.ux.toFixed(rules.ux));
+    const calculated = {
+        slope_b: parseFloat(line.b.toPrecision(rules.slope_b)),
+        intercept_a: parseFloat(line.a.toFixed(rules.intercept_a)),
+        s_yx: parseFloat(line.s_yx.toPrecision(rules.s_yx)),
+        x_k: parseFloat(sampleUnc.x_k.toFixed(rules.x_k)),
+        ux: parseFloat(sampleUnc.ux.toFixed(rules.ux))
+    };
 
     // --- Final Comparison ---
     const comparison = {};
@@ -7561,44 +7644,37 @@ function executeRegressionValidation(testCase) {
     // --- Calculation Trace ---
     const calculationSteps = [
         {
-            step: "Sommatorie",
-            formula: "$$\\sum x, \\sum y, \\sum x^2, \\sum y^2, \\sum xy$$",
-            value: `\\(\\sum x=${sum_x.toFixed(4)}, \\sum y=${sum_y.toFixed(4)}, \\sum xy=${sum_xy.toFixed(4)}, \\dots\\)`
-        },
-        {
-            step: "Somme dei quadrati degli scarti (Sxx, Syy, Sxy)",
-            formula: "$$S_{xx} = \\sum x^2 - \\frac{(\\sum x)^2}{n}, \\dots$$",
-            value: `\\(S_{xx}=${Sxx}, S_{yy}=${Syy}, S_{xy}=${Sxy}\\)`,
-            notes: "Arrotondati secondo le regole specificate."
+            step: "Medie e Somma Quadrati (Sxx)",
+            formula: "$$S_{xx} = \\sum (x_i - \\bar{x})^2$$",
+            value: `\\(\\bar{x}=${line.x_medio_cal.toFixed(4)}, \\bar{y}=${line.y_medio_cal.toFixed(4)}, S_{xx}=${line.sum_sq_diff_x_cal.toFixed(2)}\\)`,
+            notes: "Calcolato da calculateRegressionLine"
         },
         {
             step: "Pendenza (b)",
             formula: "$$b = \\frac{S_{xy}}{S_{xx}}$$",
-            value: calculated.slope_b,
-            notes: "Utilizza valori arrotondati di Sxy e Sxx."
+            value: `${line.b.toPrecision(6)} (arrotondato: ${calculated.slope_b})`
         },
         {
             step: "Intercetta (a)",
             formula: "$$a = \\bar{y} - b \\cdot \\bar{x}$$",
-            value: calculated.intercept_a,
-            notes: `\\(\\bar{y}=${y_medio_unrounded.toFixed(4)}, \\bar{x}=${x_medio.toFixed(4)}\\)`
+            value: `${line.a.toFixed(5)} (arrotondato: ${calculated.intercept_a})`
         },
         {
             step: "Deviazione standard residua (s_yx)",
-            formula: "$$s_{yx} = \\sqrt{\\frac{S_{yy} - (S_{xy}^2 / S_{xx})}{n-2}}$$",
-            value: calculated.s_yx
+            formula: "$$s_{yx} = \\sqrt{\\frac{\\sum (y_i - \\hat{y}_i)^2}{n-2}}$$",
+            value: `${line.s_yx.toFixed(5)} (arrotondato: ${calculated.s_yx})`
         },
         {
             step: "Concentrazione calcolata (x_k)",
             formula: "$$x_k = \\frac{y_k - a}{b}$$",
-            value: calculated.x_k,
+            value: `${sampleUnc.x_k.toFixed(4)} (arrotondato: ${calculated.x_k})`,
             notes: `Per \\(y_k=${sample_y_k}\\)`
         },
         {
             step: "Incertezza standard (u(x_k))",
             formula: "$$u(x_k) = \\frac{s_{yx}}{b} \\sqrt{\\frac{1}{p} + \\frac{1}{n} + \\frac{(y_k - \\bar{y})^2}{b^2 S_{xx}}}$$",
-            value: calculated.ux,
-            notes: `Con \\(p=${sample_p}, n=${n}, \\bar{y}=${y_medio_cal}\\)`
+            value: `${sampleUnc.ux.toFixed(4)} (arrotondato: ${calculated.ux})`,
+            notes: `Con \\(p=${sample_p}, n=${line.n_cal}\\) (calculateUncertaintyForSample)`
         }
     ];
 
@@ -7610,6 +7686,7 @@ function executeRegressionValidation(testCase) {
         comparison: comparison,
         allPassed: allTestsPassed,
         calculationSteps: calculationSteps,
+        passCondition: testCase.passCondition,
         error: null
     };
 }
@@ -7624,6 +7701,10 @@ function executeResponseFactorValidation(testCase) {
 
     let allTestsPassed = true;
     const comparison = {};
+    let calc_utaratura = NaN;
+    let calc_ufinal_rel = NaN;
+    let calc_ufinal_abs = NaN;
+    let selectedSource = '';
 
     try {
         // Setup State
@@ -7638,7 +7719,7 @@ function executeResponseFactorValidation(testCase) {
         if (results.error) throw new Error(results.error);
 
         // Verify utaratura_perc
-        const calc_utaratura = results.utaratura_perc;
+        calc_utaratura = results.utaratura_perc;
         const exp_utaratura = expectedResults.utaratura_perc;
         const pass_utaratura = Math.abs(calc_utaratura - exp_utaratura) < 0.001; // Tolerance
         if (!pass_utaratura) allTestsPassed = false;
@@ -7654,7 +7735,8 @@ function executeResponseFactorValidation(testCase) {
         const sampleRes = results.samples.find(s => s.sampleName === "Campione Manuale");
         if (!sampleRes) throw new Error("Risultato campione manuale non trovato.");
 
-        const calc_ufinal_rel = sampleRes.ux_rel_perc;
+        selectedSource = sampleRes.source || '';
+        calc_ufinal_rel = sampleRes.ux_rel_perc;
         const exp_ufinal_rel = expectedResults.u_final_rel_perc;
         const pass_ufinal_rel = Math.abs(calc_ufinal_rel - exp_ufinal_rel) < 0.001;
         if (!pass_ufinal_rel) allTestsPassed = false;
@@ -7665,7 +7747,7 @@ function executeResponseFactorValidation(testCase) {
             difference: calc_ufinal_rel - exp_ufinal_rel
         };
 
-        const calc_ufinal_abs = sampleRes.ux;
+        calc_ufinal_abs = sampleRes.ux;
         const exp_ufinal_abs = expectedResults.u_final_abs;
         const pass_ufinal_abs = Math.abs(calc_ufinal_abs - exp_ufinal_abs) < 0.01;
         if (!pass_ufinal_abs) allTestsPassed = false;
@@ -7688,14 +7770,20 @@ function executeResponseFactorValidation(testCase) {
         {
             step: "Incertezza Taratura (%)",
             formula: "$$u_{tar}\\% = \\frac{Criterio_{accettabilità}}{\\sqrt{3}}$$",
-            value: `${(expectedResults.utaratura_perc).toFixed(4)} %`,
+            value: `${calc_utaratura.toFixed(4)} %`,
             notes: `Criterio = ${acceptabilityCriterion}%`
         },
         {
             step: "Confronto con ICV",
             formula: "$$\\max(u_{tar}\\%, u_{ICV}\\%)$$",
-            value: `${expectedResults.u_final_rel_perc.toFixed(4)} %`,
-            notes: `u_ICV derivato da RSD_ICV = ${max_rsd_icv}%`
+            value: `${calc_ufinal_rel.toFixed(4)} %`,
+            notes: `Fonte selezionata: ${selectedSource} (RSD_ICV = ${max_rsd_icv}%)`
+        },
+        {
+            step: "Incertezza Assoluta",
+            formula: "$$u_{abs} = \\frac{u_{finale}\\%}{100} \\cdot |x_k|$$",
+            value: calc_ufinal_abs.toFixed(4),
+            notes: `Per x_k = ${xk}`
         }
     ];
 
@@ -7706,6 +7794,7 @@ function executeResponseFactorValidation(testCase) {
         comparison: comparison,
         allPassed: allTestsPassed,
         calculationSteps: calculationSteps,
+        passCondition: testCase.passCondition,
         error: null
     };
 }
@@ -7777,28 +7866,38 @@ function executeSSTValidation(testCase) {
     if (!pass_U_abs) allTestsPassed = false;
     comparison['U Estesa (Assoluta)'] = { calculated: calc_U_abs.toFixed(4), expected: exp_U_abs.toFixed(4), pass: pass_U_abs, difference: calc_U_abs - exp_U_abs };
 
+    const repContrib = result.contributions.find(c => c.name.includes('Ripetibilità'));
+    const calc_u_rep = repContrib ? repContrib.value : (stats_cv_percent / 100);
+    const calc_u_c_rel = result.u_c_rel;
+
     const calculationSteps = [
         {
-            step: "Incertezza Volume",
-            formula: "$$u_V = \\frac{Tolleranza}{\\sqrt{3}}$$",
-            value: result.contributions.find(c => c.name.includes('Volume'))?.value.toExponential(4) || "N/A"
+            step: "Incertezza Volume (u_V rel)",
+            formula: "$$u_V(rel) = \\frac{Tolleranza / \\sqrt{3}}{V}$$",
+            value: calc_u_vol.toExponential(4)
         },
         {
-            step: "Incertezza Peso Netto",
+            step: "Incertezza Peso Netto (u_Wnet rel)",
             formula: "$$u_{Wnet} = \\sqrt{u(W_{gross})^2 + u(W_{tare})^2}$$",
-            value: result.contributions.find(c => c.name.includes('Peso Netto'))?.value.toExponential(4) || "N/A",
+            value: calc_u_wnet.toExponential(4),
             notes: "Basata su alpha e beta della bilancia"
         },
         {
-            step: "Incertezza Ripetibilità",
-            formula: "$$u_r = CV\\%$$",
-            value: (stats_cv_percent / 100).toExponential(4),
+            step: "Incertezza Ripetibilità (u_r rel)",
+            formula: "$$u_r = CV\\% / 100$$",
+            value: calc_u_rep.toExponential(4),
             notes: "Dal CV% sperimentale"
         },
         {
-            step: "Incertezza Combinata Relativa",
+            step: "Incertezza Combinata Relativa (u_c rel)",
             formula: "$$u_c(rel) = \\sqrt{u_V^2 + u_{Wnet}^2 + u_r^2}$$",
-            value: (calc_U_rel / 2).toFixed(5) // Approximately, assuming k=2
+            value: calc_u_c_rel.toFixed(5)
+        },
+        {
+            step: "Incertezza Estesa (U%)",
+            formula: "$$U\\% = k \\cdot u_c(rel) \\cdot 100$$",
+            value: `${calc_U_rel.toFixed(4)} %`,
+            notes: `Con k = ${result.k}`
         }
     ];
 
@@ -7809,6 +7908,7 @@ function executeSSTValidation(testCase) {
         comparison: comparison,
         allPassed: allTestsPassed,
         calculationSteps: calculationSteps,
+        passCondition: testCase.passCondition,
         error: null
     };
 }
@@ -7841,6 +7941,9 @@ function executeTreatmentValidation(testCase) {
 
     let allTestsPassed = true;
     const comparison = {};
+    let calc_u_pipette_rel = NaN;
+    let calc_u_flask_rel = NaN;
+    let calc_u_rel_perc = NaN;
 
     try {
         // Setup Mock Treatment
@@ -7864,7 +7967,12 @@ function executeTreatmentValidation(testCase) {
 
         // Execute
         actionCalculateTreatmentChain(mockTreatmentSampleId);
+        const treatmentObj = appState.treatments[0].treatments[0];
         const res = appState.treatments[0].results;
+
+        calc_u_pipette_rel = (treatmentObj.withdrawals[0].pipetteUncertaintyRelPerc ?? 0) / 100;
+        calc_u_flask_rel = (treatmentObj.flaskUncertaintyRelPerc ?? 0) / 100;
+        calc_u_rel_perc = res.u_comp_rel_perc;
 
         // Verify
         const calc_conc = res.finalConcentration;
@@ -7873,13 +7981,10 @@ function executeTreatmentValidation(testCase) {
         if(!pass_conc) allTestsPassed = false;
         comparison['Concentrazione Finale'] = { calculated: calc_conc.toFixed(4), expected: exp_conc.toFixed(4), pass: pass_conc, difference: calc_conc - exp_conc };
 
-        // For uncertainty, we check the intermediate results in the treatment object if accessible, or the final U
-        // The test expects final_u_rel_perc
-        const calc_u_rel = res.u_comp_rel_perc; // This is actually u_c_rel % (k=1)
         const exp_u_rel = expectedResults.final_u_rel_perc; // k=1
-        const pass_u_rel = Math.abs(calc_u_rel - exp_u_rel) < 0.001;
+        const pass_u_rel = Math.abs(calc_u_rel_perc - exp_u_rel) < 0.001;
         if(!pass_u_rel) allTestsPassed = false;
-        comparison['u_combinata relativa (%)'] = { calculated: calc_u_rel.toFixed(4), expected: exp_u_rel.toFixed(4), pass: pass_u_rel, difference: calc_u_rel - exp_u_rel };
+        comparison['u_combinata relativa (%)'] = { calculated: calc_u_rel_perc.toFixed(4), expected: exp_u_rel.toFixed(4), pass: pass_u_rel, difference: calc_u_rel_perc - exp_u_rel };
 
     } catch (e) {
         return { error: e.message };
@@ -7892,19 +7997,20 @@ function executeTreatmentValidation(testCase) {
     const calculationSteps = [
         {
             step: "Incertezza Pipetta (u_abs)",
-            formula: "$$u_{pipetta} = u_{cal} + u_{temp} + \\dots$$",
-            value: (expectedResults.u_pipette_rel * pipette_vol).toFixed(6),
-            notes: "Valore assoluto derivato da U_rel% e volume"
+            formula: "$$u_{pipetta} = u_{rel} \\cdot V_{pipetta}$$",
+            value: (calc_u_pipette_rel * pipette_vol).toFixed(6),
+            notes: `u_rel calcolata = ${(calc_u_pipette_rel * 100).toFixed(4)}%`
         },
         {
             step: "Incertezza Matraccio (u_rel)",
             formula: "$$\\frac{u_{flask}}{Vol} = \\frac{Tol / \\sqrt{3}}{Vol}$$",
-            value: expectedResults.u_flask_rel.toFixed(6)
+            value: calc_u_flask_rel.toFixed(6)
         },
         {
             step: "Propagazione Errori (Diluizione)",
             formula: "$$u_{dil}(rel) = \\sqrt{u_{pip}^2(rel) + u_{flask}^2(rel)}$$",
-            value: (expectedResults.final_u_rel_perc / 100).toFixed(6)
+            value: (calc_u_rel_perc / 100).toFixed(6),
+            notes: `u_combinata relativa = ${calc_u_rel_perc.toFixed(4)}%`
         }
     ];
 
@@ -7915,6 +8021,7 @@ function executeTreatmentValidation(testCase) {
         comparison: comparison,
         allPassed: allTestsPassed,
         calculationSteps: calculationSteps,
+        passCondition: testCase.passCondition,
         error: null
     };
 }
@@ -7968,11 +8075,6 @@ function executeExtendedUncertaintyValidation(testCase) {
     // Verify v_eff
     const calc_veff = result.v_eff;
     const exp_veff = expectedResults.v_eff;
-    // v_eff is integer? The logic calculates it as float but let's see.
-    // Usually one floors it for T-value lookup, but the function returns the raw calculation?
-    // Checking code: `const v_eff = ...` It is float. `getStudentTValue` floors it.
-    // The test case expects 13.
-    // Let's check if floor(calc) == exp
     const pass_veff = Math.floor(calc_veff) === exp_veff;
     if (!pass_veff) allTestsPassed = false;
     comparison['Gradi di Libertà (v_eff)'] = { calculated: Math.floor(calc_veff).toString(), expected: exp_veff.toString(), pass: pass_veff, difference: Math.floor(calc_veff) - exp_veff };
@@ -7995,7 +8097,7 @@ function executeExtendedUncertaintyValidation(testCase) {
         {
             step: "Incertezza Composta (u_c)",
             formula: "$$u_c = \\sqrt{u_{rep}^2 + u_{bias}^2 + u_{cal}^2}$$",
-            value: expectedResults.u_c_rel.toFixed(5)
+            value: result.u_c_rel.toFixed(5)
         },
         {
             step: "Gradi di Libertà Effettivi (Welch-Satterthwaite)",
@@ -8021,6 +8123,7 @@ function executeExtendedUncertaintyValidation(testCase) {
         comparison: comparison,
         allPassed: allTestsPassed,
         calculationSteps: calculationSteps,
+        passCondition: testCase.passCondition,
         error: null
     };
 }
