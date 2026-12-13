@@ -10,6 +10,7 @@ const VALIDATION_TEST_CASES = [
         id: 'eurachem_example_a1',
         name: "Eurachem Guide - Esempio A1: Retta di Taratura",
         category: "Taratura",
+        sourceType: "normative",
         reference: "Eurachem Guide 'The Fitness for Purpose of Analytical Methods' (2nd ed. 2014), Esempio A1, pag. 104",
         description: "Questo test replica l'esempio A1 della guida Eurachem 'The Fitness for Purpose of Analytical Methods' (2nd ed. 2014), pag. 104. Verifica il calcolo della retta dei minimi quadrati e dell'incertezza di taratura utilizzando le funzioni reali del programma (calculateRegressionLine e calculateUncertaintyForSample).",
         type: 'regression',
@@ -43,6 +44,7 @@ const VALIDATION_TEST_CASES = [
         id: 'unichim_179_1_esempio_1',
         name: "Unichim 179/1 - Esempio 1: Test di Normalità Shapiro-Wilk",
         category: "Normalità e Outlier",
+        sourceType: "normative",
         reference: "Unichim 179/1 (Ed. 2011), Esempio 1, par. 12",
         description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica la funzione reale shapiroWilk confrontando S², b, la statistica W e il parametro kp calcolati con i valori di letteratura.",
         type: 'shapiro-wilk',
@@ -67,6 +69,7 @@ const VALIDATION_TEST_CASES = [
         id: 'unichim_179_1_huber_test',
         name: "Unichim 179/1 - Esempio 1: Test di Huber (Mediana, MAD e anomalie)",
         category: "Normalità e Outlier",
+        sourceType: "normative",
         reference: "Unichim 179/1 (Ed. 2011), Esempio 1, par. 12",
         description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica il calcolo reale della Mediana, della MAD e l'identificazione dei dati anomali (0.63 e 0.64) tramite la funzione di Huber del programma.",
         type: 'huber-mad',
@@ -85,6 +88,7 @@ const VALIDATION_TEST_CASES = [
         id: 'unichim_179_1_grubbs_test',
         name: "Unichim 179/1 - Esempio 1: Test di Grubbs per dati anomali",
         category: "Normalità e Outlier",
+        sourceType: "normative",
         reference: "Unichim 179/1 (Ed. 2011), Esempio 1, par. 12",
         description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica il calcolo reale della statistica G di Grubbs e il confronto con il valore critico per verificare che 0.63 non sia un outlier.",
         type: 'grubbs',
@@ -105,6 +109,7 @@ const VALIDATION_TEST_CASES = [
         id: 'unichim_179_1_dixon_test',
         name: "Unichim 179/1 - Esempio 1: Test di Dixon per dati anomali",
         category: "Normalità e Outlier",
+        sourceType: "normative",
         reference: "Unichim 179/1 (Ed. 2011), Esempio 1, par. 12",
         description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica il calcolo reale della statistica Q di Dixon per il valore minimo (0.63), confermando che è inferiore al valore critico (non anomalo).",
         type: 'dixon',
@@ -123,6 +128,7 @@ const VALIDATION_TEST_CASES = [
         id: 'unichim_179_1_descriptive_stats',
         name: "Unichim 179/1 - Esempio 1: Statistiche Descrittive",
         category: "Statistica di Base",
+        sourceType: "normative",
         reference: "Unichim 179/1 (Ed. 2011), Esempio 1, par. 12",
         description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica il calcolo reale di Media, Deviazione Standard e Limite di Ripetibilità (r) tramite la stessa funzione usata nell'analisi campioni.",
         type: 'descriptive-stats',
@@ -140,6 +146,7 @@ const VALIDATION_TEST_CASES = [
         id: 'synthetic_response_factor',
         name: "Test Sintetico: Incertezza da Fattore di Risposta",
         category: "Taratura",
+        sourceType: "synthetic",
         reference: "Caso sintetico di verifica interna (Fattore di Risposta + ICV)",
         description: "Verifica il calcolo dell'incertezza di taratura utilizzando il metodo del Fattore di Risposta. Il test controlla se l'applicazione seleziona correttamente il valore maggiore tra l'incertezza derivata dal criterio di accettabilità e quella derivata dal criterio ICV.",
         type: 'response-factor',
@@ -159,6 +166,7 @@ const VALIDATION_TEST_CASES = [
         id: 'synthetic_sst',
         name: "Test Sintetico: Incertezza SST (Solidi Sospesi Totali)",
         category: "Incertezza Estesa",
+        sourceType: "synthetic",
         reference: "Caso sintetico di verifica interna (Gravimetria SST)",
         description: "Verifica la logica di calcolo specifica per l'analisi SST, che combina l'incertezza del peso netto (derivata dai parametri della bilancia alpha/beta), l'incertezza del volume (vetreria) e la ripetibilità. Il test simula una pesata e un volume noti per verificare il back-calculation del peso netto e l'aggregazione corretta.",
         type: 'sst-analysis',
@@ -183,6 +191,7 @@ const VALIDATION_TEST_CASES = [
         id: 'synthetic_treatment_dilution',
         name: "Test Sintetico: Catena di Trattamento (Diluizione)",
         category: "Preparazione Campioni",
+        sourceType: "synthetic",
         reference: "Caso sintetico di verifica interna (Diluizione Pipetta + Matraccio)",
         description: "Verifica la propagazione dell'incertezza attraverso un passaggio di diluizione (Pipetta -> Matraccio). Il test calcola l'incertezza composta relativa combinando i contributi della pipetta e del matraccio.",
         type: 'treatment-dilution',
@@ -205,6 +214,7 @@ const VALIDATION_TEST_CASES = [
         id: 'synthetic_expanded_uncertainty',
         name: "Test Sintetico: Incertezza Estesa (Aggregazione)",
         category: "Incertezza Estesa",
+        sourceType: "synthetic",
         reference: "Caso sintetico di verifica interna (Welch-Satterthwaite)",
         description: "Verifica l'algoritmo di aggregazione finale dell'incertezza (Root Sum Square) e il calcolo dei gradi di libertà effettivi (Welch-Satterthwaite) per determinare il fattore di copertura k.",
         type: 'expanded-uncertainty',
@@ -960,7 +970,8 @@ function getInitialAppState() {
         },
         validation: {
             selectedTestId: null,
-            results: null
+            results: null,
+            suiteResults: null
         }
     };
 }
@@ -1226,27 +1237,117 @@ function renderMethods() {
 }
 
 
+function getValidationSourceBadgeHTML(sourceType) {
+    if (sourceType === 'normative') {
+        return `<span class="inline-block text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">Norma / Guida</span>`;
+    }
+    return `<span class="inline-block text-xs font-semibold px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">Sintetico interno</span>`;
+}
+
 function renderValidationUI() {
     const selectEl = document.getElementById('validation-test-select');
     const detailsContainer = document.getElementById('test-details-container');
     const runBtn = document.getElementById('run-validation-btn');
     const resultsContainer = document.getElementById('validation-results-container');
+    const suiteContainer = document.getElementById('validation-suite-results-container');
 
     if (!selectEl || !detailsContainer || !runBtn || !resultsContainer) return;
 
     // --- Popola il dropdown ---
-    // Salva il valore corrente per non perdere la selezione durante il re-render
-    const currentSelection = selectEl.value;
     selectEl.innerHTML = '<option value="">-- Seleziona un test --</option>';
     VALIDATION_TEST_CASES.forEach(test => {
         const isSelected = test.id === appState.validation.selectedTestId ? 'selected' : '';
-        selectEl.innerHTML += `<option value="${test.id}" ${isSelected}>${test.name}</option>`;
+        selectEl.innerHTML += `<option value="${test.id}" ${isSelected}>${escapeHtml(test.name)}</option>`;
     });
-    // Se il valore salvato esiste ancora, ripristinalo
     if (appState.validation.selectedTestId) {
         selectEl.value = appState.validation.selectedTestId;
     }
 
+    // --- Mostra il riepilogo della batteria completa se eseguita ---
+    if (suiteContainer) {
+        const suite = appState.validation.suiteResults;
+        if (suite && Array.isArray(suite.results)) {
+            const executedAt = new Date(suite.timestamp).toLocaleString('it-IT', {
+                dateStyle: 'short',
+                timeStyle: 'medium'
+            });
+            const normativeCount = suite.results.filter(r => r.sourceType === 'normative').length;
+            const syntheticCount = suite.results.length - normativeCount;
+            const bannerClass = suite.allPassed
+                ? 'border-green-300 bg-green-50 text-green-900'
+                : 'border-red-300 bg-red-50 text-red-900';
+            const badgeClass = suite.allPassed
+                ? 'bg-green-200 text-green-900'
+                : 'bg-red-200 text-red-900';
+            const statusLabel = suite.allPassed ? 'CONFORME' : 'NON CONFORME';
+
+            const suiteRowsHTML = suite.results.map((res, idx) => {
+                const isOk = Boolean(res.allPassed && !res.error);
+                const rowBadgeClass = isOk ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800';
+                const rowStatusText = isOk ? 'SUPERATO' : (res.error ? 'ERRORE' : 'FALLITO');
+                const paramCount = res.comparison ? Object.keys(res.comparison).length : 0;
+                const passedParams = res.comparison
+                    ? Object.values(res.comparison).filter(c => c.pass).length
+                    : 0;
+                const paramsSummary = res.error ? 'Errore' : `${passedParams}/${paramCount} OK`;
+
+                return `
+                    <tr class="border-b hover:bg-gray-50">
+                        <td class="p-3 text-center font-mono text-xs text-gray-500">${idx + 1}</td>
+                        <td class="p-3 font-medium text-gray-800">${escapeHtml(res.testName)}</td>
+                        <td class="p-3 text-xs text-gray-600">${escapeHtml(res.category || '-')}</td>
+                        <td class="p-3 text-center">${getValidationSourceBadgeHTML(res.sourceType)}</td>
+                        <td class="p-3 text-xs font-mono text-center text-gray-700">${paramsSummary}</td>
+                        <td class="p-3 text-center">
+                            <span class="px-2 py-1 text-xs font-semibold rounded-full ${rowBadgeClass}">${rowStatusText}</span>
+                        </td>
+                        <td class="p-3 text-center">
+                            <button type="button" data-validation-detail-id="${escapeHtml(res.testId)}" class="btn-view-validation-detail text-xs bg-indigo-100 text-indigo-800 font-semibold py-1 px-2.5 rounded hover:bg-indigo-200 transition">
+                                Dettagli
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            suiteContainer.innerHTML = `
+                <div class="p-4 rounded-lg border ${bannerClass}">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+                        <h3 class="text-lg font-bold">
+                            Esito Batteria Completa:
+                            <span class="ml-2 px-3 py-0.5 text-sm rounded-full ${badgeClass}">${statusLabel} (${suite.passed}/${suite.total} superati)</span>
+                        </h3>
+                        <span class="text-xs opacity-80">Versione v${escapeHtml(suite.appVersion)} • Eseguito il ${escapeHtml(executedAt)}</span>
+                    </div>
+                    <p class="text-xs opacity-90 mb-4">
+                        Composizione batteria: <strong>${normativeCount}</strong> test da norme/guide pubblicate e <strong>${syntheticCount}</strong> test sintetici interni. Clicca su <em>Dettagli</em> in qualsiasi riga per ispezionare input, confronto e passaggi di calcolo.
+                    </p>
+                    <div class="overflow-x-auto border rounded-lg bg-white">
+                        <table class="w-full text-sm text-left">
+                            <thead class="bg-gray-100 text-gray-700">
+                                <tr>
+                                    <th class="p-3 text-center w-10">#</th>
+                                    <th class="p-3">Test di Validazione</th>
+                                    <th class="p-3">Categoria</th>
+                                    <th class="p-3 text-center">Origine</th>
+                                    <th class="p-3 text-center">Controlli</th>
+                                    <th class="p-3 text-center">Esito</th>
+                                    <th class="p-3 text-center">Azione</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-200">
+                                ${suiteRowsHTML}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+            suiteContainer.classList.remove('hidden');
+        } else {
+            suiteContainer.innerHTML = '';
+            suiteContainer.classList.add('hidden');
+        }
+    }
 
     // --- Mostra/Nascondi dettagli e gestisci bottone ---
     const selectedTest = VALIDATION_TEST_CASES.find(t => t.id === appState.validation.selectedTestId);
@@ -1255,12 +1356,14 @@ function renderValidationUI() {
         const categoryBadge = selectedTest.category
             ? `<span class="inline-block text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 mr-2">${escapeHtml(selectedTest.category)}</span>`
             : '';
+        const sourceBadge = `<span class="mr-2">${getValidationSourceBadgeHTML(selectedTest.sourceType)}</span>`;
         const referenceHTML = selectedTest.reference
             ? `<p class="text-xs text-gray-500 mt-1"><strong>Riferimento:</strong> ${escapeHtml(selectedTest.reference)}</p>`
             : '';
         detailsContainer.innerHTML = `
-            <div class="flex flex-wrap items-center mb-1">
+            <div class="flex flex-wrap items-center gap-1 mb-1">
                 ${categoryBadge}
+                ${sourceBadge}
                 <h4 class="font-semibold text-gray-800">Descrizione del Test</h4>
             </div>
             <p class="text-sm text-gray-600">${escapeHtml(selectedTest.description)}</p>
@@ -7067,33 +7170,31 @@ function runValidationTestCase(testCase) {
     if (!executor) {
         return { error: `Tipo di test '${testCase.type}' non supportato.` };
     }
+    const baseMeta = {
+        testId: testCase.id,
+        testName: testCase.name,
+        category: testCase.category || 'Generale',
+        sourceType: testCase.sourceType || 'synthetic',
+        reference: testCase.reference || ''
+    };
     try {
         const result = executor(testCase);
         if (!result || result.error) {
             return {
-                testId: testCase.id,
-                testName: testCase.name,
-                category: testCase.category || 'Generale',
-                reference: testCase.reference || '',
+                ...baseMeta,
                 allPassed: false,
                 error: result ? result.error : 'Risultato non valido.'
             };
         }
         return {
             ...result,
-            testId: testCase.id,
-            testName: testCase.name,
-            category: testCase.category || 'Generale',
-            reference: testCase.reference || '',
+            ...baseMeta,
             passCondition: result.passCondition || testCase.passCondition || ''
         };
     } catch (e) {
         console.error(`Errore durante l'esecuzione del test di validazione '${testCase.id}':`, e);
         return {
-            testId: testCase.id,
-            testName: testCase.name,
-            category: testCase.category || 'Generale',
-            reference: testCase.reference || '',
+            ...baseMeta,
             allPassed: false,
             error: e.message
         };
@@ -7128,6 +7229,387 @@ function actionRunValidationTest() {
 
     appState.validation.results = runValidationTestCase(testCase);
     render();
+}
+
+function actionRunAllValidationTests() {
+    appState.validation.suiteResults = runAllValidationTests();
+    render();
+}
+
+function getValidationSourceLabel(sourceType) {
+    return sourceType === 'normative' ? 'Norma / Guida pubblicata' : 'Test sintetico interno';
+}
+
+function formatValidationInputsText(inputs) {
+    if (!inputs || typeof inputs !== 'object') return [];
+    return Object.entries(inputs).map(([key, value]) => {
+        let valStr = value;
+        if (Array.isArray(value)) {
+            valStr = `[${value.join(', ')}]`;
+        } else if (typeof value === 'object' && value !== null) {
+            valStr = JSON.stringify(value);
+        } else if (value === Infinity) {
+            valStr = 'Infinito';
+        }
+        return `${key}: ${valStr}`;
+    });
+}
+
+function sanitizePdfText(text) {
+    return String(text ?? '')
+        .replace(/≤/g, '<=')
+        .replace(/≥/g, '>=')
+        .replace(/α/g, 'alpha')
+        .replace(/β/g, 'beta')
+        .replace(/ν/g, 'v')
+        .replace(/²/g, '^2')
+        .replace(/[•—–]/g, '-');
+}
+
+function buildValidationReportFileName(suiteResult, ext) {
+    const dt = new Date(suiteResult.timestamp);
+    const yyyy = dt.getFullYear();
+    const mm = String(dt.getMonth() + 1).padStart(2, '0');
+    const dd = String(dt.getDate()).padStart(2, '0');
+    const safeVersion = String(suiteResult.appVersion || '1.0').replace(/[^a-zA-Z0-9._-]/g, '_');
+    return `Verbale_Validazione_v${safeVersion}_${yyyy}${mm}${dd}.${ext}`;
+}
+
+function exportValidationReportPdf(suiteResult) {
+    if (!window.jspdf || !window.jspdf.jsPDF) {
+        throw new Error('Libreria jsPDF non disponibile. Verifica la connessione internet o ricarica la pagina.');
+    }
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4' });
+    const pageWidth = 182;
+    const pageHeight = 278;
+    let yPos = 18;
+
+    const ensureSpace = (needed) => {
+        if (yPos + needed > pageHeight) {
+            doc.addPage();
+            yPos = 18;
+        }
+    };
+
+    const executedAt = new Date(suiteResult.timestamp).toLocaleString('it-IT', {
+        dateStyle: 'short',
+        timeStyle: 'medium'
+    });
+    const normativeCount = suiteResult.results.filter(r => r.sourceType === 'normative').length;
+    const syntheticCount = suiteResult.results.length - normativeCount;
+    const overallStatus = suiteResult.allPassed ? 'CONFORME' : 'NON CONFORME';
+
+    // Intestazione formale
+    doc.setFontSize(16);
+    doc.setTextColor(25, 25, 25);
+    doc.text(sanitizePdfText('Verbale di Validazione degli Algoritmi di Calcolo'), 14, yPos);
+    yPos += 7;
+
+    doc.setFontSize(10);
+    doc.setTextColor(90, 90, 90);
+    doc.text(sanitizePdfText(`Applicazione: MethodPrestations (UncCalib Web) - Versione v${suiteResult.appVersion}`), 14, yPos);
+    yPos += 5;
+    doc.text(sanitizePdfText(`Data e ora esecuzione: ${executedAt}`), 14, yPos);
+    yPos += 5;
+
+    doc.setFontSize(11);
+    if (suiteResult.allPassed) {
+        doc.setTextColor(22, 101, 52);
+    } else {
+        doc.setTextColor(185, 28, 28);
+    }
+    doc.text(sanitizePdfText(`Esito complessivo: ${overallStatus} (${suiteResult.passed}/${suiteResult.total} test superati)`), 14, yPos);
+    yPos += 6;
+
+    doc.setFontSize(9);
+    doc.setTextColor(60, 60, 60);
+    const introLines = doc.splitTextToSize(
+        sanitizePdfText(`La batteria di verifica comprende ${normativeCount} casi tratti da norme/guide pubblicate e ${syntheticCount} casi sintetici interni di controllo. Tutti i test vengono eseguiti utilizzando direttamente le funzioni di calcolo dell'applicazione.`),
+        pageWidth
+    );
+    doc.text(introLines, 14, yPos);
+    yPos += (introLines.length * 4.5) + 4;
+
+    // Tabella riepilogativa
+    doc.setFontSize(12);
+    doc.setTextColor(25, 25, 25);
+    doc.text('1. Riepilogo Generale della Batteria di Test', 14, yPos);
+    yPos += 4;
+
+    const summaryRows = suiteResult.results.map((res, idx) => [
+        String(idx + 1),
+        sanitizePdfText(res.testName),
+        sanitizePdfText(res.category || '-'),
+        sanitizePdfText(getValidationSourceLabel(res.sourceType)),
+        res.allPassed && !res.error ? 'SUPERATO' : (res.error ? 'ERRORE' : 'FALLITO')
+    ]);
+
+    doc.autoTable({
+        startY: yPos,
+        head: [['#', 'Test di Validazione', 'Categoria', 'Origine', 'Esito']],
+        body: summaryRows,
+        theme: 'grid',
+        headStyles: { fillColor: [55, 65, 81], fontSize: 8.5 },
+        styles: { fontSize: 8, cellPadding: 2 },
+        columnStyles: {
+            0: { cellWidth: 8, halign: 'center' },
+            2: { cellWidth: 28 },
+            3: { cellWidth: 34 },
+            4: { cellWidth: 22, halign: 'center' }
+        },
+        margin: { left: 14, right: 14 }
+    });
+    yPos = doc.autoTable.previous.finalY + 10;
+
+    // Dettaglio di ciascun test
+    ensureSpace(16);
+    doc.setFontSize(12);
+    doc.setTextColor(25, 25, 25);
+    doc.text('2. Dettaglio dei Singoli Test Eseguiti', 14, yPos);
+    yPos += 7;
+
+    suiteResult.results.forEach((res, idx) => {
+        ensureSpace(35);
+        doc.setFontSize(10.5);
+        doc.setTextColor(30, 41, 59);
+        const testStatus = res.allPassed && !res.error ? 'SUPERATO' : (res.error ? 'ERRORE' : 'FALLITO');
+        const titleLines = doc.splitTextToSize(sanitizePdfText(`${idx + 1}. ${res.testName} [${testStatus}]`), pageWidth);
+        doc.text(titleLines, 14, yPos);
+        yPos += (titleLines.length * 4.8);
+
+        doc.setFontSize(8.5);
+        doc.setTextColor(80, 80, 80);
+        const metaLines = doc.splitTextToSize(
+            sanitizePdfText(`Categoria: ${res.category || '-'} | Origine: ${getValidationSourceLabel(res.sourceType)} | Riferimento: ${res.reference || '-'}`),
+            pageWidth
+        );
+        doc.text(metaLines, 14, yPos);
+        yPos += (metaLines.length * 4) + 1;
+
+        if (res.passCondition) {
+            const condLines = doc.splitTextToSize(sanitizePdfText(`Criterio di accettabilità: ${res.passCondition}`), pageWidth);
+            doc.text(condLines, 14, yPos);
+            yPos += (condLines.length * 4) + 1;
+        }
+
+        const inputLines = formatValidationInputsText(res.inputs);
+        if (inputLines.length > 0) {
+            const formattedInput = doc.splitTextToSize(sanitizePdfText(`Input: ${inputLines.join(' ; ')}`), pageWidth);
+            ensureSpace(formattedInput.length * 4 + 8);
+            doc.text(formattedInput, 14, yPos);
+            yPos += (formattedInput.length * 4) + 2;
+        }
+
+        if (res.error) {
+            doc.setTextColor(185, 28, 28);
+            const errLines = doc.splitTextToSize(sanitizePdfText(`Errore: ${res.error}`), pageWidth);
+            doc.text(errLines, 14, yPos);
+            yPos += (errLines.length * 4) + 6;
+            return;
+        }
+
+        const compRows = Object.entries(res.comparison || {}).map(([key, item]) => [
+            sanitizePdfText(key.replace(/_/g, ' ')),
+            sanitizePdfText(item.calculated),
+            sanitizePdfText(item.expected),
+            typeof item.difference === 'number' && !isNaN(item.difference) ? item.difference.toExponential(2) : 'N/A',
+            item.pass ? 'PASS' : 'FAIL'
+        ]);
+
+        if (compRows.length > 0) {
+            ensureSpace(22);
+            doc.autoTable({
+                startY: yPos,
+                head: [['Parametro', 'Valore Calcolato', 'Valore Atteso', 'Scarto Assoluto', 'Esito']],
+                body: compRows,
+                theme: 'grid',
+                headStyles: { fillColor: [75, 85, 99], fontSize: 8 },
+                styles: { fontSize: 8, cellPadding: 1.8 },
+                columnStyles: {
+                    1: { halign: 'right' },
+                    2: { halign: 'right' },
+                    3: { halign: 'right' },
+                    4: { halign: 'center', cellWidth: 18 }
+                },
+                margin: { left: 14, right: 14 }
+            });
+            yPos = doc.autoTable.previous.finalY + 8;
+        }
+    });
+
+    // Blocco firma verifica
+    ensureSpace(28);
+    yPos += 4;
+    doc.setDrawColor(180, 180, 180);
+    doc.line(14, yPos, 196, yPos);
+    yPos += 7;
+    doc.setFontSize(9.5);
+    doc.setTextColor(40, 40, 40);
+    doc.text('Verifica e Approvazione (Uso Laboratorio / Audit)', 14, yPos);
+    yPos += 8;
+    doc.setFontSize(9);
+    doc.text('Verificato da: _________________________________   Data: ______________   Firma: _______________________', 14, yPos);
+
+    doc.save(buildValidationReportFileName(suiteResult, 'pdf'));
+}
+
+async function exportValidationReportDocx(suiteResult) {
+    if (typeof docx === 'undefined') {
+        throw new Error('Libreria Word (docx) non disponibile.');
+    }
+    const { Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableCell, TableRow, WidthType } = docx;
+
+    const executedAt = new Date(suiteResult.timestamp).toLocaleString('it-IT', {
+        dateStyle: 'short',
+        timeStyle: 'medium'
+    });
+    const normativeCount = suiteResult.results.filter(r => r.sourceType === 'normative').length;
+    const syntheticCount = suiteResult.results.length - normativeCount;
+    const overallStatus = suiteResult.allPassed ? 'CONFORME' : 'NON CONFORME';
+
+    const makeTable = (headers, rows) => {
+        const tableRows = [
+            new TableRow({
+                children: headers.map(h => new TableCell({
+                    children: [new Paragraph({ children: [new TextRun({ text: String(h), bold: true })] })]
+                })),
+                tableHeader: true
+            }),
+            ...rows.map(row => new TableRow({
+                children: row.map(cell => new TableCell({
+                    children: [new Paragraph(String(cell ?? ''))]
+                }))
+            }))
+        ];
+        return new Table({ rows: tableRows, width: { size: 100, type: WidthType.PERCENTAGE } });
+    };
+
+    const children = [
+        new Paragraph({ text: 'Verbale di Validazione degli Algoritmi di Calcolo', heading: HeadingLevel.TITLE }),
+        new Paragraph({
+            children: [
+                new TextRun({ text: 'Applicazione: ', bold: true }),
+                new TextRun(`MethodPrestations (UncCalib Web) — Versione v${suiteResult.appVersion}`)
+            ]
+        }),
+        new Paragraph({
+            children: [
+                new TextRun({ text: 'Data e ora esecuzione: ', bold: true }),
+                new TextRun(executedAt)
+            ]
+        }),
+        new Paragraph({
+            children: [
+                new TextRun({ text: 'Esito complessivo: ', bold: true }),
+                new TextRun({ text: `${overallStatus} (${suiteResult.passed}/${suiteResult.total} test superati)`, bold: true })
+            ]
+        }),
+        new Paragraph(`Composizione batteria: ${normativeCount} test da norme/guide pubblicate e ${syntheticCount} test sintetici interni. Tutti i test eseguono direttamente le funzioni di calcolo reali dell'applicazione.`),
+        new Paragraph(''),
+        new Paragraph({ text: '1. Riepilogo Generale della Batteria di Test', heading: HeadingLevel.HEADING_1 }),
+        makeTable(
+            ['#', 'Test di Validazione', 'Categoria', 'Origine', 'Esito'],
+            suiteResult.results.map((res, idx) => [
+                String(idx + 1),
+                res.testName,
+                res.category || '-',
+                getValidationSourceLabel(res.sourceType),
+                res.allPassed && !res.error ? 'SUPERATO' : (res.error ? 'ERRORE' : 'FALLITO')
+            ])
+        ),
+        new Paragraph(''),
+        new Paragraph({ text: '2. Dettaglio dei Singoli Test Eseguiti', heading: HeadingLevel.HEADING_1 })
+    ];
+
+    suiteResult.results.forEach((res, idx) => {
+        const testStatus = res.allPassed && !res.error ? 'SUPERATO' : (res.error ? 'ERRORE' : 'FALLITO');
+        children.push(new Paragraph({ text: `${idx + 1}. ${res.testName} [${testStatus}]`, heading: HeadingLevel.HEADING_2 }));
+        children.push(new Paragraph({
+            children: [
+                new TextRun({ text: 'Categoria: ', bold: true }),
+                new TextRun(`${res.category || '-'}  |  `),
+                new TextRun({ text: 'Origine: ', bold: true }),
+                new TextRun(`${getValidationSourceLabel(res.sourceType)}`)
+            ]
+        }));
+        children.push(new Paragraph({
+            children: [
+                new TextRun({ text: 'Riferimento: ', bold: true }),
+                new TextRun(res.reference || '-')
+            ]
+        }));
+        if (res.passCondition) {
+            children.push(new Paragraph({
+                children: [
+                    new TextRun({ text: 'Criterio di accettabilità: ', bold: true }),
+                    new TextRun(res.passCondition)
+                ]
+            }));
+        }
+
+        const inputLines = formatValidationInputsText(res.inputs);
+        if (inputLines.length > 0) {
+            children.push(new Paragraph({
+                children: [
+                    new TextRun({ text: 'Dati di Input: ', bold: true }),
+                    new TextRun(inputLines.join(' ; '))
+                ]
+            }));
+        }
+
+        if (res.error) {
+            children.push(new Paragraph({ children: [new TextRun({ text: `Errore: ${res.error}`, bold: true })] }));
+        } else {
+            const compRows = Object.entries(res.comparison || {}).map(([key, item]) => [
+                key.replace(/_/g, ' '),
+                String(item.calculated),
+                String(item.expected),
+                typeof item.difference === 'number' && !isNaN(item.difference) ? item.difference.toExponential(2) : 'N/A',
+                item.pass ? 'PASS' : 'FAIL'
+            ]);
+            if (compRows.length > 0) {
+                children.push(makeTable(['Parametro', 'Valore Calcolato', 'Valore Atteso', 'Scarto Assoluto', 'Esito'], compRows));
+            }
+        }
+        children.push(new Paragraph(''));
+    });
+
+    children.push(new Paragraph({ text: '3. Verifica e Approvazione', heading: HeadingLevel.HEADING_1 }));
+    children.push(new Paragraph('Verificato da: _________________________________   Data: ______________   Firma: _______________________'));
+
+    const doc = new Document({ sections: [{ children }] });
+    const blob = await Packer.toBlob(doc);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = buildValidationReportFileName(suiteResult, 'docx');
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+}
+
+async function actionExportValidationReport(format) {
+    if (!appState.validation.suiteResults) {
+        actionRunAllValidationTests();
+    }
+    const suiteResult = appState.validation.suiteResults;
+    if (!suiteResult || !Array.isArray(suiteResult.results) || suiteResult.results.length === 0) {
+        alert('Nessun risultato di validazione disponibile da esportare.');
+        return;
+    }
+
+    try {
+        if (format === 'pdf') {
+            exportValidationReportPdf(suiteResult);
+        } else if (format === 'docx') {
+            await exportValidationReportDocx(suiteResult);
+        }
+    } catch (e) {
+        console.error(`Errore durante l'esportazione del verbale di validazione (${format}):`, e);
+        alert(`Si è verificato un errore durante la generazione del verbale (${format}): ${e.message}`);
+    }
 }
 
 function executeDixonValidation(testCase) {
@@ -9845,6 +10327,44 @@ function main() {
     const runValidationBtn = document.getElementById('run-validation-btn');
     if (runValidationBtn) {
         runValidationBtn.addEventListener('click', actionRunValidationTest);
+    }
+
+    const runAllValidationBtn = document.getElementById('run-all-validation-btn');
+    if (runAllValidationBtn) {
+        runAllValidationBtn.addEventListener('click', actionRunAllValidationTests);
+    }
+
+    const exportValidationPdfBtn = document.getElementById('btn-export-validation-pdf');
+    if (exportValidationPdfBtn) {
+        exportValidationPdfBtn.addEventListener('click', () => actionExportValidationReport('pdf'));
+    }
+
+    const exportValidationDocxBtn = document.getElementById('btn-export-validation-docx');
+    if (exportValidationDocxBtn) {
+        exportValidationDocxBtn.addEventListener('click', () => actionExportValidationReport('docx'));
+    }
+
+    const validationSuiteContainer = document.getElementById('validation-suite-results-container');
+    if (validationSuiteContainer) {
+        validationSuiteContainer.addEventListener('click', e => {
+            const detailBtn = e.target.closest('.btn-view-validation-detail');
+            if (!detailBtn) return;
+            const testId = detailBtn.dataset.validationDetailId;
+            if (!testId) return;
+            const suiteResult = appState.validation.suiteResults?.results?.find(r => r.testId === testId);
+            appState.validation.selectedTestId = testId;
+            if (suiteResult) {
+                appState.validation.results = suiteResult;
+            } else {
+                const testCase = VALIDATION_TEST_CASES.find(t => t.id === testId);
+                appState.validation.results = testCase ? runValidationTestCase(testCase) : null;
+            }
+            render();
+            const resultsEl = document.getElementById('validation-results-container');
+            if (resultsEl) {
+                resultsEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        });
     }
 
 

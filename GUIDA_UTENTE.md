@@ -101,13 +101,12 @@ Le modifiche alle librerie vengono salvate automaticamente nel browser.
 ---
 
 ### VERIFICA VALIDAZIONE
-Questa nuova scheda è dedicata alla garanzia della qualità del software stesso.
-Permette di eseguire una serie di **casi di test standardizzati** (tratti da guide ufficiali come Eurachem e Unichim) per verificare che gli algoritmi di calcolo dell'applicazione funzionino correttamente.
+Questa scheda è dedicata alla garanzia della qualità del software stesso.
+Permette di eseguire una batteria di **casi di test standardizzati** (tratti da guide/norme ufficiali come Eurachem e Unichim, affiancati da casi sintetici di verifica interna) per dimostrare che gli algoritmi di calcolo dell'applicazione funzionino correttamente.
 
-1.  **Seleziona Test:** Scegli un caso di test dal menu a tendina (es. "Eurachem A1: Retta di Taratura").
-2.  **Leggi Descrizione:** Verrà mostrata una descrizione del test e dei dati di input utilizzati.
-3.  **Esegui:** Clicca su "Esegui Test di Verifica".
-4.  **Risultati:** Il sistema calcolerà i risultati e li confronterà con i valori attesi dalla letteratura, evidenziando in verde (PASS) o rosso (FAIL) la conformità.
+- **Esegui Tutti i Test (consigliato per verifiche e audit):** clicca su **"Esegui Tutti i Test"** per lanciare l'intera batteria in un solo clic e ottenere subito la tabella riepilogativa di conformità. Da ogni riga puoi aprire il dettaglio completo del singolo test.
+- **Esporta Verbale di Validazione (PDF / Word):** usa i pulsanti **"Esporta Verbale PDF"** o **"Esporta Verbale Word"** per scaricare un documento formale (con data, versione dell'app, distinzione tra test da norme e test sintetici, dati di input, valori calcolati vs attesi, tolleranze ed esito) pronto da archiviare o consegnare in caso di controllo.
+- **Verifica Singolo Test:** se desideri analizzare un solo caso specifico, selezionalo dal menu a tendina, leggi la descrizione e il riferimento normativo, poi clicca su **"Esegui Test Selezionato"**.
 
 ---
 
