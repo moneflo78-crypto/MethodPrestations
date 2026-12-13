@@ -50,7 +50,7 @@ def run_checks() -> int:
             page.on("pageerror", lambda err: page_errors.append(str(err)))
             page.on("dialog", lambda dialog: dialog.accept())
 
-            print(f"[1/4] Apertura applicazione su {url}...")
+            print(f"[1/5] Apertura applicazione su {url}...")
             page.goto(url, wait_until="networkidle", timeout=60000)
 
             # Verifica che simple-statistics sia caricata correttamente
@@ -72,7 +72,7 @@ def run_checks() -> int:
             print("  OK - Avvio pulito verificato.")
 
             # 2. Esecuzione completa della batteria di validazione
-            print("[2/4] Esecuzione della batteria completa di validazione...")
+            print("[2/5] Esecuzione della batteria completa di validazione...")
             page.click("#tab-validazione")
             page.click("#run-all-validation-btn")
             page.locator("#validation-suite-results-container").wait_for(state="visible", timeout=15000)
@@ -111,7 +111,7 @@ def run_checks() -> int:
             print("  OK - Tutti i test di validazione superati.")
 
             # 3. Verifica salvataggio automatico della bozza, ripristino ed escaping HTML
-            print("[3/4] Verifica salvataggio automatico bozza e ripristino...")
+            print("[3/5] Verifica salvataggio automatico bozza e ripristino...")
             page.click("#tab-frontespizio")
             test_name = "Verifica CI <b>Sicurezza</b>"
             test_obj = "Controllo automatico salvataggio bozza"
@@ -157,8 +157,34 @@ def run_checks() -> int:
             assert draft_after_new is None, "La bozza deve essere rimossa dopo 'Nuovo Progetto'."
             print("  OK - Salvataggio automatico, ripristino e pulizia verificati.")
 
-            # 4. Verifica assenza errori JavaScript
-            print("[4/4] Verifica assenza errori JavaScript non gestiti...")
+            # 4. Verifica Retta dei Minimi Quadrati (riattivata)
+            print("[4/5] Verifica calcolatore Retta dei Minimi Quadrati...")
+            page.click("#tab-taratura")
+            page.click("#btn-select-regression")
+            page.locator("#regression-calculator").wait_for(state="visible", timeout=5000)
+
+            page.fill("#regression-x-manual", "1.0")
+            page.fill("#regression-p", "3")
+            page.click("#btn-calculate-regression")
+            page.locator("#regression-results").wait_for(state="visible", timeout=5000)
+
+            reg_text = page.locator("#regression-results").inner_text()
+            assert "Equazione della retta" in reg_text, "Equazione della retta non visualizzata."
+            assert "Campione Manuale" in reg_text, "Risultato Campione Manuale non visualizzato."
+            assert "Errore di Calcolo" not in reg_text, f"Errore imprevisto nel calcolo regressione: {reg_text}"
+
+            # Verifica ritorno alla scelta metodo e cambio verso Fattore di Risposta con modale di conferma
+            page.click("#btn-back-to-calibration-choice-1")
+            page.locator("#calibration-choice").wait_for(state="visible", timeout=5000)
+            page.click("#btn-select-response-factor")
+            page.locator("#choice-modal-backdrop").wait_for(state="visible", timeout=5000)
+            assert "Cambio Metodo di Taratura" in page.locator("#choice-modal-title").inner_text()
+            page.get_by_role("button", name="Conferma e Resetta").click()
+            page.locator("#responseFactor-calculator").wait_for(state="visible", timeout=5000)
+            print("  OK - Retta dei Minimi Quadrati e cambio metodo verificati.")
+
+            # 5. Verifica assenza errori JavaScript
+            print("[5/5] Verifica assenza errori JavaScript non gestiti...")
             assert len(page_errors) == 0, f"Rilevati errori JavaScript in pagina: {page_errors}"
             print("  OK - Nessun errore JavaScript rilevato.")
 

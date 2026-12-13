@@ -2400,11 +2400,20 @@ function renderCalibrationTab() {
         container.appendChild(row);
     });
 
-    const ykInput = document.getElementById('regression-y-k');
-    if (ykInput) ykInput.value = appState.calibration.manualSample.yk ?? '';
+    const xkInput = document.getElementById('regression-x-manual');
+    if (xkInput && document.activeElement !== xkInput) {
+        xkInput.value = appState.calibration.manualSample.xk ?? '';
+    }
 
     const pInput = document.getElementById('regression-p');
-    if (pInput) pInput.value = appState.calibration.manualSample.p ?? 1;
+    if (pInput && document.activeElement !== pInput) {
+        pInput.value = appState.calibration.manualSample.p ?? 1;
+    }
+
+    const maxRsdIcvInput = document.getElementById('max-rsd-icv');
+    if (maxRsdIcvInput && document.activeElement !== maxRsdIcvInput) {
+        maxRsdIcvInput.value = appState.calibration.max_rsd_icv ?? '';
+    }
 
     // Render dei risultati
     const resultsContainer = document.getElementById('regression-results');
@@ -10244,25 +10253,25 @@ function main() {
     const responseFactorCalculator = document.getElementById('responseFactor-calculator');
     const calibrationChoice = document.getElementById('calibration-choice');
 
-    // if (btnSelectRegression) {
-    //     btnSelectRegression.addEventListener('click', async () => {
-    //         if (appState.rfCalibration.results) {
-    //             const confirmed = await choiceModal.show({
-    //                 title: 'Cambio Metodo di Taratura',
-    //                 bodyContent: 'Hai già dei dati calcolati con il metodo "Fattore di Risposta". Cambiando metodo, questi dati verranno resettati. Vuoi continuare?',
-    //                 buttons: [
-    //                     { text: 'Annulla', value: false, class: secondaryBtnClass },
-    //                     { text: 'Conferma e Resetta', value: true, class: primaryBtnClass.replace('bg-blue-600', 'bg-red-600').replace('hover:bg-blue-700', 'hover:bg-red-700') }
-    //                 ]
-    //             });
-    //             if (!confirmed) return;
-    //             actionResetRfData();
-    //         }
-    //         calibrationChoice.classList.add('hidden');
-    //         regressionCalculator.classList.remove('hidden');
-    //         responseFactorCalculator.classList.add('hidden');
-    //     });
-    // }
+    if (btnSelectRegression) {
+        btnSelectRegression.addEventListener('click', async () => {
+            if (appState.rfCalibration.results) {
+                const confirmed = await choiceModal.show({
+                    title: 'Cambio Metodo di Taratura',
+                    bodyContent: 'Hai già dei dati calcolati con il metodo "Fattore di Risposta". Cambiando metodo, questi dati verranno resettati. Vuoi continuare?',
+                    buttons: [
+                        { text: 'Annulla', value: false, class: secondaryBtnClass },
+                        { text: 'Conferma e Resetta', value: true, class: primaryBtnClass.replace('bg-blue-600', 'bg-red-600').replace('hover:bg-blue-700', 'hover:bg-red-700') }
+                    ]
+                });
+                if (!confirmed) return;
+                actionResetRfData();
+            }
+            calibrationChoice.classList.add('hidden');
+            regressionCalculator.classList.remove('hidden');
+            responseFactorCalculator.classList.add('hidden');
+        });
+    }
 
     if(btnSelectResponseFactor) {
         btnSelectResponseFactor.addEventListener('click', async () => {
