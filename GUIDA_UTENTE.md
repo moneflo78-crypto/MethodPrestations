@@ -17,6 +17,7 @@ Rispondendo a queste domande nelle varie schede, il software costruirà automati
 ### GESTIONE DEI DATI E SALVATAGGIO
 - **Tutto locale:** I tuoi dati non lasciano mai il tuo computer. Vengono elaborati direttamente dal tuo browser per la massima sicurezza e privacy.
 - **Salvataggio Progetto:** Usa il pulsante **"File" -> "Salva Progetto (.json)"** per scaricare un file con tutto il tuo lavoro. Potrai ricaricarlo in qualsiasi momento usando **"Carica Dati"** o trascinandolo nella finestra (drag & drop).
+- **Salvataggio automatico della bozza:** Mentre lavori su un progetto, l'applicazione salva automaticamente una bozza locale nel tuo browser dopo ogni modifica (nessun dato viene inviato online). Se chiudi la pagina per errore o il computer si spegne prima di aver salvato il file `.json`, alla riapertura il programma ti chiederà se vuoi ripristinare la bozza da dove eri rimasto. Quando salvi il progetto o ne crei uno nuovo, la bozza temporanea viene rimossa automaticamente.
 
 **Nota importante sul versionamento:** Quando carichi un vecchio progetto, il software aggiorna automaticamente i dati al formato più recente, preservando tutte le tue informazioni. Se salvi il progetto dopo averlo caricato, verrà creato un nuovo file con l'indicazione "(modificato)" nel nome. Se usi "Salva con nome", puoi scegliere tu il titolo (es. "progetto.json (modificato)").
 

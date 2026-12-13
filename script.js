@@ -1170,16 +1170,157 @@ let appState = getInitialAppState();
 window.appState = appState; // Esponi lo stato a livello globale per il debug
 let loadedProjectsData = []; // Dati per il report multiprogetto
 let isDirty = false;
+const AUTOSAVE_DRAFT_KEY = 'unccalib_autosave_draft';
+const AUTOSAVE_DEBOUNCE_MS = 800;
+let autosaveTimer = null;
+let lastAutosaveTimestamp = null;
+let isAppInitializing = true;
+
+function escapeHtml(text) {
+    return String(text ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function renderAutosaveStatus() {
+    const autosaveEl = document.getElementById('autosave-status-text');
+    if (!autosaveEl) return;
+
+    if (isDirty && lastAutosaveTimestamp) {
+        const timeStr = new Date(lastAutosaveTimestamp).toLocaleTimeString('it-IT', {
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+        autosaveEl.textContent = `• Bozza salvata automaticamente alle ${timeStr}`;
+        autosaveEl.classList.remove('hidden');
+    } else {
+        autosaveEl.textContent = '';
+        autosaveEl.classList.add('hidden');
+    }
+}
+
+function saveAutosaveDraftNow() {
+    if (isAppInitializing || !isDirty) return;
+    if (autosaveTimer) {
+        clearTimeout(autosaveTimer);
+        autosaveTimer = null;
+    }
+    try {
+        const { libraries, ...projectStateWithoutLibraries } = appState;
+        const timestamp = Date.now();
+        const draftPayload = {
+            timestamp,
+            projectName: appState.project?.projectName || 'Progetto senza nome',
+            fileName: appState.ui?.currentFileName || null,
+            state: projectStateWithoutLibraries
+        };
+        localStorage.setItem(AUTOSAVE_DRAFT_KEY, JSON.stringify(draftPayload));
+        lastAutosaveTimestamp = timestamp;
+        renderAutosaveStatus();
+    } catch (e) {
+        console.error('Impossibile salvare la bozza automatica in localStorage:', e);
+    }
+}
+
+function scheduleAutosaveDraft() {
+    if (isAppInitializing || !isDirty) return;
+    if (autosaveTimer) {
+        clearTimeout(autosaveTimer);
+    }
+    autosaveTimer = setTimeout(() => {
+        autosaveTimer = null;
+        saveAutosaveDraftNow();
+    }, AUTOSAVE_DEBOUNCE_MS);
+}
+
+function clearAutosaveDraft() {
+    if (autosaveTimer) {
+        clearTimeout(autosaveTimer);
+        autosaveTimer = null;
+    }
+    lastAutosaveTimestamp = null;
+    try {
+        localStorage.removeItem(AUTOSAVE_DRAFT_KEY);
+    } catch (e) {
+        console.error('Impossibile rimuovere la bozza automatica da localStorage:', e);
+    }
+    renderAutosaveStatus();
+}
+
+function getAutosaveDraft() {
+    try {
+        const raw = localStorage.getItem(AUTOSAVE_DRAFT_KEY);
+        if (!raw) return null;
+        const draft = JSON.parse(raw);
+        if (!draft || !draft.state || !draft.state.project) {
+            localStorage.removeItem(AUTOSAVE_DRAFT_KEY);
+            return null;
+        }
+        return draft;
+    } catch (e) {
+        console.error('Impossibile leggere la bozza automatica da localStorage:', e);
+        try {
+            localStorage.removeItem(AUTOSAVE_DRAFT_KEY);
+        } catch (_) {
+            // Ignora errori secondari di storage
+        }
+        return null;
+    }
+}
+
+async function promptRestoreAutosaveDraft(draft) {
+    const projectLabel = escapeHtml(draft.projectName || 'Progetto senza nome');
+    const fileNote = draft.fileName ? ` (file: <code>${escapeHtml(draft.fileName)}</code>)` : '';
+    const savedAt = draft.timestamp
+        ? new Date(draft.timestamp).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })
+        : 'di recente';
+
+    const shouldRestore = await choiceModal.show({
+        title: 'Bozza non salvata trovata',
+        bodyContent: `È stata trovata una bozza salvata automaticamente del progetto "<strong>${projectLabel}</strong>"${fileNote}, aggiornata il <strong>${escapeHtml(savedAt)}</strong>.<br><br>Vuoi riprendere il lavoro da dove eri rimasto?`,
+        buttons: [
+            { text: 'Scarta bozza', value: false, class: secondaryBtnClass },
+            { text: 'Ripristina bozza', value: true, class: primaryBtnClass }
+        ]
+    });
+
+    if (shouldRestore) {
+        const currentUserLibraries = deepCopy(appState.libraries);
+        const currentVersion = appState.version;
+        const baseState = getInitialAppState();
+        appState = {
+            ...baseState,
+            ...draft.state,
+            ui: { ...baseState.ui, ...(draft.state.ui || {}) },
+            project: { ...baseState.project, ...(draft.state.project || {}) }
+        };
+        appState.libraries = currentUserLibraries;
+        appState.version = currentVersion;
+        window.appState = appState;
+        isDirty = true;
+        lastAutosaveTimestamp = draft.timestamp || Date.now();
+        render();
+    } else {
+        clearAutosaveDraft();
+    }
+}
 
 /**
  * Sets the "dirty" flag for the application state.
- * Also updates the document title with a `*` to indicate unsaved changes.
+ * Schedules an automatic local draft save when dirty, or clears the draft when clean.
  * @param {boolean} dirty - The new state for the dirty flag.
  */
 function setDirty(dirty = true) {
-    if (isDirty === dirty) return; // Do nothing if state is already correct
-    isDirty = dirty;
-    // The visual indicator is now handled by renderFileStatus(), called on every render.
+    if (dirty) {
+        isDirty = true;
+        scheduleAutosaveDraft();
+        return;
+    }
+    isDirty = false;
+    clearAutosaveDraft();
 }
 
 
@@ -1215,6 +1356,7 @@ function renderFileStatus() {
     // Reset classes and add new ones
     statusTextEl.className = 'text-sm font-medium py-1 px-3 rounded-full transition-colors duration-300';
     statusTextEl.classList.add(bgColor, textColor);
+    renderAutosaveStatus();
 }
 
 function renderVersionInfo() {
@@ -1260,6 +1402,9 @@ function render() {
     renderMethods();
     renderValidationUI();
     renderVersionInfo();
+    if (!isAppInitializing && isDirty) {
+        scheduleAutosaveDraft();
+    }
 }
 
 function renderMethods() {
@@ -8629,12 +8774,19 @@ function main() {
         }
     });
 
-    // Warn user before leaving page if there are unsaved changes
+    // Warn user before leaving page if there are unsaved changes and flush autosave draft
     window.addEventListener('beforeunload', (e) => {
         if (isDirty) {
+            saveAutosaveDraftNow();
             e.preventDefault(); // Required for some browsers
             e.returnValue = ''; // Required for Chrome/Firefox
             return '';          // For older browsers
+        }
+    });
+
+    window.addEventListener('pagehide', () => {
+        if (isDirty) {
+            saveAutosaveDraftNow();
         }
     });
 
@@ -9593,8 +9745,14 @@ function main() {
     }
 
 
+    const pendingDraft = getAutosaveDraft();
     actionAddSample();
+    isDirty = false; // L'avvio con un progetto vuoto non è una modifica da salvare
     render(); // Initial render to draw everything, which includes renderFileStatus
+    isAppInitializing = false;
+    if (pendingDraft) {
+        promptRestoreAutosaveDraft(pendingDraft);
+    }
 }
 
 document.addEventListener('DOMContentLoaded', main);
