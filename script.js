@@ -837,7 +837,12 @@ const primaryBtnClass = "bg-blue-600 text-white font-semibold py-2 px-4 rounded-
 const secondaryBtnClass = "bg-gray-200 text-gray-800 font-semibold py-2 px-4 rounded-lg hover:bg-gray-300";
 
 // --- UTILITY & CONSTANTS ---
-function deepCopy(obj) { return JSON.parse(JSON.stringify(obj)); }
+function deepCopy(obj) {
+    if (typeof structuredClone === 'function') {
+        return structuredClone(obj);
+    }
+    return JSON.parse(JSON.stringify(obj));
+}
 
 /**
  * Formats a number for display, safely handling null or undefined values.
@@ -1261,10 +1266,8 @@ function renderMethods() {
     const tableBody = document.getElementById('methods-library-table');
     if (!tableBody) return;
 
-    let html = '';
-    for (const id in appState.libraries.methods) {
-        const item = appState.libraries.methods[id];
-        html += `
+    tableBody.innerHTML = Object.entries(appState.libraries.methods)
+        .map(([id, item]) => `
         <tr class="border-b hover:bg-gray-50">
             <td class="p-3 font-mono">${id}</td>
             <td class="p-3">${item.name}</td>
@@ -1275,9 +1278,8 @@ function renderMethods() {
                 <button data-library="methods" data-name="${id}" class="btn-edit-library-item text-xs bg-yellow-100 text-yellow-800 font-semibold py-1 px-2 rounded-md hover:bg-yellow-200">Modifica</button>
                 <button data-library="methods" data-name="${id}" class="btn-remove-library-item text-xs bg-red-100 text-red-800 font-semibold py-1 px-2 rounded-md hover:bg-red-200">Rimuovi</button>
             </td>
-        </tr>`;
-    }
-    tableBody.innerHTML = html;
+        </tr>`)
+        .join('');
 }
 
 
@@ -1667,10 +1669,8 @@ function renderLibraries() {
     // Render Glassware Table
     const glasswareTableBody = document.getElementById('glassware-library-table');
     if (glasswareTableBody) {
-        let glasswareHtml = '';
-        for (const name in appState.libraries.glassware) {
-            const item = appState.libraries.glassware[name];
-            glasswareHtml += `
+        glasswareTableBody.innerHTML = Object.entries(appState.libraries.glassware)
+            .map(([name, item]) => `
             <tr class="border-b hover:bg-gray-50">
                 <td class="p-3">${name}</td>
                 <td class="p-3 font-mono">${item.volume}</td>
@@ -1680,19 +1680,17 @@ function renderLibraries() {
                     <button data-library="glassware" data-name="${name}" class="btn-duplicate-library-item text-xs bg-blue-100 text-blue-800 font-semibold py-1 px-2 rounded-md hover:bg-blue-200">Duplica</button>
                     <button data-library="glassware" data-name="${name}" class="btn-remove-library-item text-xs bg-red-100 text-red-800 font-semibold py-1 px-2 rounded-md hover:bg-red-200">Rimuovi</button>
                 </td>
-            </tr>`;
-        }
-        glasswareTableBody.innerHTML = glasswareHtml;
+            </tr>`)
+            .join('');
     }
 
     // Render Pipette Table
     const pipetteTableBody = document.getElementById('pipette-library-table');
     if (pipetteTableBody) {
-        let pipetteHtml = '';
-        for (const id in appState.libraries.pipettes) {
-            const item = appState.libraries.pipettes[id];
-            const pointsSummary = item.calibrationPoints.map(p => `${p.volume}mL (${p.U_rel_percent}%)`).join(', ');
-            pipetteHtml += `
+        pipetteTableBody.innerHTML = Object.entries(appState.libraries.pipettes)
+            .map(([id, item]) => {
+                const pointsSummary = item.calibrationPoints.map(p => `${p.volume}mL (${p.U_rel_percent}%)`).join(', ');
+                return `
             <tr class="border-b hover:bg-gray-50">
                 <td class="p-3">${id}</td>
                 <td class="p-3 text-xs font-mono">${pointsSummary}</td>
@@ -1702,22 +1700,21 @@ function renderLibraries() {
                     <button data-library="pipettes" data-name="${id}" class="btn-remove-library-item text-xs bg-red-100 text-red-800 font-semibold py-1 px-2 rounded-md hover:bg-red-200">Rimuovi</button>
                 </td>
             </tr>`;
-        }
-        pipetteTableBody.innerHTML = pipetteHtml;
+            })
+            .join('');
     }
 
     // Render Balances Table
     const balancesTableBody = document.getElementById('balances-library-table');
     if (balancesTableBody) {
-        let balancesHtml = '';
-        for (const id in appState.libraries.balances) {
-            const item = appState.libraries.balances[id];
-            const minWeightDisplay = item.minWeight !== null && item.minWeight !== undefined ? item.minWeight : '-';
-            const capacityDisplay = item.capacity !== null && item.capacity !== undefined ? item.capacity : '-';
-            const alphaDisplay = item.alpha !== null && item.alpha !== undefined ? item.alpha : '-';
-            const betaDisplay = item.beta !== null && item.beta !== undefined ? Number(item.beta).toExponential(2) : '-';
+        balancesTableBody.innerHTML = Object.entries(appState.libraries.balances)
+            .map(([id, item]) => {
+                const minWeightDisplay = item.minWeight !== null && item.minWeight !== undefined ? item.minWeight : '-';
+                const capacityDisplay = item.capacity !== null && item.capacity !== undefined ? item.capacity : '-';
+                const alphaDisplay = item.alpha !== null && item.alpha !== undefined ? item.alpha : '-';
+                const betaDisplay = item.beta !== null && item.beta !== undefined ? Number(item.beta).toExponential(2) : '-';
 
-            balancesHtml += `
+                return `
             <tr class="border-b hover:bg-gray-50">
                 <td class="p-3 font-medium">${id}</td>
                 <td class="p-3 font-mono">${minWeightDisplay}</td>
@@ -1730,8 +1727,8 @@ function renderLibraries() {
                     <button data-library="balances" data-name="${id}" class="btn-remove-library-item text-xs bg-red-100 text-red-800 font-semibold py-1 px-2 rounded-md hover:bg-red-200">Rimuovi</button>
                 </td>
             </tr>`;
-        }
-        balancesTableBody.innerHTML = balancesHtml;
+            })
+            .join('');
     }
 }
 
@@ -1782,10 +1779,16 @@ function renderTreatments() {
 
     const usedSampleIds = new Set(appState.treatments.map(ts => ts.sampleId).filter(id => id !== null));
     const availableSamples = appState.samples.filter(s => !usedSampleIds.has(s.id));
+
+    const sampleMap = new Map();
+    for (let i = 0; i < appState.samples.length; i++) {
+        sampleMap.set(appState.samples[i].id, appState.samples[i]);
+    }
+
     const matrixSpikes = Object.keys(appState.spikeUncertainty)
         .filter(sampleId => appState.spikeUncertainty[sampleId].results)
         .map(sampleId => {
-            const sample = appState.samples.find(s => s.id == sampleId);
+            const sample = sampleMap.get(parseInt(sampleId)) || sampleMap.get(sampleId);
             return {
                 id: sampleId,
                 name: sample ? sample.name : `Campione ${sampleId}`,
@@ -1795,10 +1798,12 @@ function renderTreatments() {
         });
 
     let content = '';
+    const baseSampleOptionsHTML = availableSamples.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+
     appState.treatments.forEach(treatmentSample => {
-        let sampleOptionsHTML = availableSamples.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+        let sampleOptionsHTML = baseSampleOptionsHTML;
         if (treatmentSample.sampleId) {
-            const currentSample = appState.samples.find(s => s.id === treatmentSample.sampleId);
+            const currentSample = sampleMap.get(treatmentSample.sampleId);
             if (currentSample) {
                 sampleOptionsHTML += `<option value="${currentSample.id}" selected>${currentSample.name}</option>`;
             }
@@ -4618,10 +4623,14 @@ function actionCalculateRegression() {
         const tasks = [];
         const selectedSampleIds = Array.from(document.querySelectorAll('input[name="calibration_sample_reg"]:checked')).map(cb => cb.value);
 
+        // Optimization: use Maps for O(1) lookups during iteration
+        const samplesMap = new Map(appState.samples.map(s => [s.id, s]));
+        const treatmentsMap = new Map(appState.treatments.map(t => [t.id, t]));
+
         selectedSampleIds.forEach(id => {
             if (id.startsWith('spike-')) {
                 const sampleId = parseInt(id.replace('spike-', ''), 10);
-                const sample = appState.samples.find(s => s.id === sampleId);
+                const sample = samplesMap.get(sampleId);
                 const spikeResults = appState.spikeUncertainty[sampleId]?.results;
                 if (sample && spikeResults) {
                     tasks.push({
@@ -4631,9 +4640,9 @@ function actionCalculateRegression() {
                     });
                 }
             } else {
-                const treatmentSample = appState.treatments.find(ts => ts.id === id);
+                const treatmentSample = treatmentsMap.get(id);
                 if (treatmentSample && treatmentSample.results) {
-                    const originalSample = appState.samples.find(s => s.id === treatmentSample.sampleId);
+                    const originalSample = samplesMap.get(treatmentSample.sampleId);
                     tasks.push({
                         name: originalSample ? originalSample.name : `Campione trattato ${id}`,
                         xk: treatmentSample.results.finalConcentration,
@@ -4712,10 +4721,14 @@ function actionCalculateResponseFactor() {
         const tasks = [];
         const selectedSampleIds = Array.from(document.querySelectorAll('input[name="calibration_sample_rf"]:checked')).map(cb => cb.value);
 
+        // Optimization: use Maps for O(1) lookups during iteration
+        const samplesMap = new Map(appState.samples.map(s => [s.id, s]));
+        const treatmentsMap = new Map(appState.treatments.map(t => [t.id, t]));
+
         selectedSampleIds.forEach(id => {
              if (id.startsWith('spike-')) {
                 const sampleId = parseInt(id.replace('spike-', ''), 10);
-                const sample = appState.samples.find(s => s.id === sampleId);
+                const sample = samplesMap.get(sampleId);
                 const spikeResults = appState.spikeUncertainty[sampleId]?.results;
                 if (sample && spikeResults) {
                     tasks.push({
@@ -4724,9 +4737,9 @@ function actionCalculateResponseFactor() {
                     });
                 }
             } else {
-                const treatmentSample = appState.treatments.find(ts => ts.id === id);
+                const treatmentSample = treatmentsMap.get(id);
                 if (treatmentSample && treatmentSample.results) {
-                    const originalSample = appState.samples.find(s => s.id === treatmentSample.sampleId);
+                    const originalSample = samplesMap.get(treatmentSample.sampleId);
                     tasks.push({
                         name: originalSample ? originalSample.name : `Campione trattato ${id}`,
                         xk: treatmentSample.results.finalConcentration
@@ -5202,7 +5215,6 @@ function _get_pipette_uncertainty_contribution(pipetteId, volume, libraries) {
             throw new Error(`Logica incertezza pipetta fallita per volume ${volume}. Non è stato trovato un punto esatto o un intervallo valido.`);
         }
     }
-    // --- FIX END ---
 
     // u_rel = (U_rel_perc / 100) / (k=2 * sqrt(3)) -> This is incorrect. It should be U/(k=2) for normal distribution, or U/sqrt(3) for rectangular.
     // The original formula seems to combine both, which is non-standard.
@@ -8313,19 +8325,27 @@ function setupReportEventListeners() {
     const reportContainer = document.getElementById('content-report-progetto');
     if (!reportContainer) return;
 
-    const allItemCheckboxes = reportContainer.querySelectorAll('.report-item-checkbox:not(:disabled)');
+    const allItemCheckboxes = Array.from(reportContainer.querySelectorAll('.report-item-checkbox:not(:disabled)'));
     const allSectionCheckboxes = reportContainer.querySelectorAll('.report-section-checkbox');
     const masterCheckbox = document.getElementById('report-select-all-complete');
 
+    // Pre-group item checkboxes by section for performance
+    const itemsBySection = {};
+    allItemCheckboxes.forEach(cb => {
+        const section = cb.dataset.section;
+        if (!itemsBySection[section]) itemsBySection[section] = [];
+        itemsBySection[section].push(cb);
+    });
+
     const updateMasterCheckboxes = () => {
-        const allChecked = Array.from(allItemCheckboxes).every(cb => cb.checked);
+        const allChecked = allItemCheckboxes.every(cb => cb.checked);
         masterCheckbox.checked = allChecked;
 
         allSectionCheckboxes.forEach(sectionCb => {
             const section = sectionCb.dataset.section;
-            const allSectionItems = reportContainer.querySelectorAll(`.report-item-checkbox[data-section="${section}"]:not(:disabled)`);
+            const allSectionItems = itemsBySection[section] || [];
             if (allSectionItems.length > 0) {
-                const allSectionChecked = Array.from(allSectionItems).every(cb => cb.checked);
+                const allSectionChecked = allSectionItems.every(cb => cb.checked);
                 sectionCb.checked = allSectionChecked;
             }
         });
@@ -8358,7 +8378,7 @@ function setupReportEventListeners() {
                 }
             } else if (target.classList.contains('report-section-checkbox')) {
                 const section = target.dataset.section;
-                reportContainer.querySelectorAll(`.report-item-checkbox[data-section="${section}"]:not(:disabled)`).forEach(cb => {
+                (itemsBySection[section] || []).forEach(cb => {
                     cb.checked = isChecked;
                 });
                  for (const item in appState.reportSettings.selections[section]) {
