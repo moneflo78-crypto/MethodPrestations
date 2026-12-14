@@ -994,6 +994,86 @@ function escapeHtml(text) {
         .replace(/'/g, '&#39;');
 }
 
+function showToast(message, type = 'info', durationMs = null) {
+    const container = document.getElementById('toast-container');
+    if (!container) {
+        console.warn(`[${type.toUpperCase()}] ${message}`);
+        return;
+    }
+
+    const validTypes = {
+        success: { icon: '✓', defaultMs: 4000, role: 'status' },
+        warning: { icon: '!', defaultMs: 5000, role: 'alert' },
+        error:   { icon: '✕', defaultMs: 6500, role: 'alert' },
+        info:    { icon: 'i', defaultMs: 4000, role: 'status' }
+    };
+    const cfg = validTypes[type] || validTypes.info;
+    const timeoutDuration = typeof durationMs === 'number' ? durationMs : cfg.defaultMs;
+
+    // Mantieni al massimo 4 notifiche visibili contemporaneamente
+    while (container.children.length >= 4) {
+        container.removeChild(container.firstElementChild);
+    }
+
+    const toast = document.createElement('div');
+    toast.className = `toast-item toast-${validTypes[type] ? type : 'info'}`;
+    toast.setAttribute('role', cfg.role);
+
+    const iconEl = document.createElement('span');
+    iconEl.className = 'toast-icon';
+    iconEl.setAttribute('aria-hidden', 'true');
+    iconEl.textContent = cfg.icon;
+
+    const msgEl = document.createElement('div');
+    msgEl.className = 'toast-message';
+    msgEl.textContent = String(message ?? '');
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'toast-close';
+    closeBtn.setAttribute('aria-label', 'Chiudi notifica');
+    closeBtn.textContent = '×';
+
+    toast.appendChild(iconEl);
+    toast.appendChild(msgEl);
+    toast.appendChild(closeBtn);
+    container.appendChild(toast);
+
+    requestAnimationFrame(() => {
+        toast.classList.add('toast-visible');
+    });
+
+    let hideTimer = null;
+    const dismiss = () => {
+        if (hideTimer) {
+            clearTimeout(hideTimer);
+            hideTimer = null;
+        }
+        toast.classList.remove('toast-visible');
+        toast.classList.add('toast-hiding');
+        setTimeout(() => {
+            if (toast.parentNode) toast.parentNode.removeChild(toast);
+        }, 240);
+    };
+
+    const startTimer = () => {
+        if (timeoutDuration > 0) {
+            hideTimer = setTimeout(dismiss, timeoutDuration);
+        }
+    };
+
+    closeBtn.addEventListener('click', dismiss);
+    toast.addEventListener('mouseenter', () => {
+        if (hideTimer) {
+            clearTimeout(hideTimer);
+            hideTimer = null;
+        }
+    });
+    toast.addEventListener('mouseleave', startTimer);
+
+    startTimer();
+}
+
 function renderAutosaveStatus() {
     const autosaveEl = document.getElementById('autosave-status-text');
     if (!autosaveEl) return;
@@ -3247,15 +3327,15 @@ async function actionAddGlassware() {
         const uncertainty = parseFloat(modalBody.querySelector('#form-field-uncertainty').value);
 
         if (!name) {
-            alert("Il nome non può essere vuoto.");
+            showToast("Il nome non può essere vuoto.", 'warning');
             return;
         }
         if (appState.libraries.glassware[name]) {
-            alert("Esiste già un elemento di vetreria con questo nome.");
+            showToast("Esiste già un elemento di vetreria con questo nome.", 'warning');
             return;
         }
         if (isNaN(volume) || isNaN(uncertainty) || volume <= 0 || uncertainty < 0) {
-            alert("Volume e Tolleranza devono essere numeri positivi (la tolleranza può essere zero).");
+            showToast("Volume e Tolleranza devono essere numeri positivi (la tolleranza può essere zero).", 'warning');
             return;
         }
 
@@ -3282,7 +3362,7 @@ function actionExportLibraries() {
         URL.revokeObjectURL(link.href);
     } catch (e) {
         console.error('Failed to export libraries:', e);
-        alert('Esportazione fallita. Controlla la console per i dettagli.');
+        showToast('Esportazione fallita. Controlla la console per i dettagli.', 'error');
     }
 }
 
@@ -3326,13 +3406,13 @@ function actionImportLibraries(event) {
                 updateLibraryRevision();
 
                 render();
-                alert('Librerie importate con successo!');
+                showToast('Librerie importate con successo!', 'success');
             } else {
                 throw new Error("Il file JSON non ha la struttura corretta. Deve contenere almeno gli oggetti 'glassware' e 'pipettes'.");
             }
         } catch (error) {
             console.error(error);
-            alert(`Errore nell'importazione: ${error.message}`);
+            showToast(`Errore nell'importazione: ${error.message}`, 'error');
         } finally {
             // Reset the file input so the same file can be loaded again
             event.target.value = null;
@@ -3452,11 +3532,11 @@ async function actionEditPipette(id) {
         const newId = modalBody.querySelector('#form-field-id').value.trim();
 
         if (!newId) {
-            alert("L'ID della pipetta non può essere vuoto.");
+            showToast("L'ID della pipetta non può essere vuoto.", 'warning');
             return;
         }
         if (newId !== id && appState.libraries.pipettes[newId]) {
-            alert("Esiste già una pipetta con questo ID.");
+            showToast("Esiste già una pipetta con questo ID.", 'warning');
             return;
         }
 
@@ -3472,7 +3552,7 @@ async function actionEditPipette(id) {
         }
 
         if (calibrationPoints.length === 0) {
-            alert("Inserire almeno un punto di taratura valido. Tutti i valori devono essere numeri positivi.");
+            showToast("Inserire almeno un punto di taratura valido. Tutti i valori devono essere numeri positivi.", 'warning');
             return;
         }
 
@@ -3540,15 +3620,15 @@ async function actionAddBalance() {
         const beta = getValue('#form-field-beta');
 
         if (!id) {
-            alert("L'ID della bilancia è obbligatorio.");
+            showToast("L'ID della bilancia è obbligatorio.", 'warning');
             return;
         }
         if (appState.libraries.balances[id]) {
-            alert("Esiste già una bilancia con questo ID.");
+            showToast("Esiste già una bilancia con questo ID.", 'warning');
             return;
         }
         if ((minWeight !== null && isNaN(minWeight)) || (capacity !== null && isNaN(capacity)) || (alpha !== null && isNaN(alpha)) || (beta !== null && isNaN(beta))) {
-            alert("I campi numerici devono contenere valori validi (o essere lasciati vuoti).");
+            showToast("I campi numerici devono contenere valori validi (o essere lasciati vuoti).", 'warning');
             return;
         }
 
@@ -3612,7 +3692,7 @@ async function actionEditBalance(id) {
         const beta = getValue('#form-field-beta');
 
         if ((minWeight !== null && isNaN(minWeight)) || (capacity !== null && isNaN(capacity)) || (alpha !== null && isNaN(alpha)) || (beta !== null && isNaN(beta))) {
-            alert("I campi numerici devono contenere valori validi (o essere lasciati vuoti).");
+            showToast("I campi numerici devono contenere valori validi (o essere lasciati vuoti).", 'warning');
             return;
         }
 
@@ -3676,11 +3756,11 @@ async function actionDuplicateBalance(id) {
         const finalId = modalBody.querySelector('#form-field-new-id').value.trim();
 
         if (!finalId) {
-            alert("L'ID non può essere vuoto.");
+            showToast("L'ID non può essere vuoto.", 'warning');
             return;
         }
         if (appState.libraries.balances[finalId]) {
-            alert("Esiste già una bilancia con questo ID.");
+            showToast("Esiste già una bilancia con questo ID.", 'warning');
             return;
         }
 
@@ -3714,11 +3794,11 @@ async function actionDuplicatePipette(id) {
         const modalBody = document.getElementById('form-modal-body');
         const newId = modalBody.querySelector('#form-field-id').value.trim();
          if (!newId) {
-            alert("L'ID non può essere vuoto.");
+            showToast("L'ID non può essere vuoto.", 'warning');
             return;
         }
         if (appState.libraries.pipettes[newId]) {
-            alert("Esiste già una pipetta con questo ID.");
+            showToast("Esiste già una pipetta con questo ID.", 'warning');
             return;
         }
         appState.libraries.pipettes[newId] = deepCopy(itemToCopy);
@@ -3781,15 +3861,15 @@ async function actionEditGlassware(name) {
         const uncertainty = parseFloat(modalBody.querySelector('#form-field-uncertainty').value);
 
         if (!newName) {
-            alert("Il nome non può essere vuoto.");
+            showToast("Il nome non può essere vuoto.", 'warning');
             return;
         }
         if (newName !== name && appState.libraries.glassware[newName]) {
-            alert("Esiste già un elemento di vetreria con questo nome.");
+            showToast("Esiste già un elemento di vetreria con questo nome.", 'warning');
             return;
         }
         if (isNaN(volume) || isNaN(uncertainty) || volume <= 0 || uncertainty < 0) {
-            alert("Volume e Tolleranza devono essere numeri positivi (la tolleranza può essere zero).");
+            showToast("Volume e Tolleranza devono essere numeri positivi (la tolleranza può essere zero).", 'warning');
             return;
         }
 
@@ -3844,11 +3924,11 @@ async function actionDuplicateGlassware(name) {
         const modalBody = document.getElementById('form-modal-body');
         const newName = modalBody.querySelector('#form-field-name').value.trim();
          if (!newName) {
-            alert("Il nome non può essere vuoto.");
+            showToast("Il nome non può essere vuoto.", 'warning');
             return;
         }
         if (appState.libraries.glassware[newName]) {
-            alert("Esiste già un elemento di vetreria con questo nome.");
+            showToast("Esiste già un elemento di vetreria con questo nome.", 'warning');
             return;
         }
         appState.libraries.glassware[newName] = deepCopy(itemToCopy);
@@ -3923,11 +4003,11 @@ async function actionAddPipette() {
         const id = modalBody.querySelector('#form-field-id').value.trim();
 
         if (!id) {
-            alert("L'ID della pipetta non può essere vuoto.");
+            showToast("L'ID della pipetta non può essere vuoto.", 'warning');
             return;
         }
         if (appState.libraries.pipettes[id]) {
-            alert("Esiste già una pipetta con questo ID.");
+            showToast("Esiste già una pipetta con questo ID.", 'warning');
             return;
         }
 
@@ -3943,7 +4023,7 @@ async function actionAddPipette() {
         }
 
         if (calibrationPoints.length === 0) {
-            alert("Inserire almeno un punto di taratura valido. Tutti i valori devono essere numeri positivi.");
+            showToast("Inserire almeno un punto di taratura valido. Tutti i valori devono essere numeri positivi.", 'warning');
             return;
         }
 
@@ -4381,6 +4461,7 @@ function actionSaveProject() {
     setDirty(false);
     renderFileStatus(); // Update UI immediately
     addProjectToRecents(appState);
+    showToast(`Progetto salvato: ${appState.ui.currentFileName}`, 'success');
 }
 
 async function actionSaveProjectAs() {
@@ -4407,13 +4488,13 @@ async function actionSaveProjectAs() {
 
         if (fileName) {
             if (!fileName.toLowerCase().endsWith('.json')) {
-                alert("Il nome del file deve terminare con '.json'");
+                showToast("Il nome del file deve terminare con '.json'", 'warning');
                 return;
             }
             appState.ui.currentFileName = fileName;
             actionSaveProject(); // Now call the main save function
         } else {
-            alert("Il nome del file non può essere vuoto.");
+            showToast("Il nome del file non può essere vuoto.", 'warning');
         }
     }
 }
@@ -4519,7 +4600,7 @@ function loadRecentProject(index) {
         }
     } catch (e) {
         console.error("Failed to load recent project", e);
-        alert(`Errore nel caricamento del progetto recente: ${e.message}`);
+        showToast(`Errore nel caricamento del progetto recente: ${e.message}`, 'error');
     }
 }
 
@@ -4557,7 +4638,7 @@ async function actionDuplicateProject() {
 
         if (fileName) {
              if (!fileName.toLowerCase().endsWith('.json')) {
-                alert("Il nome del file deve terminare con '.json'");
+                showToast("Il nome del file deve terminare con '.json'", 'warning');
                 return;
             }
             const stateString = JSON.stringify(duplicatedState, null, 2);
@@ -4572,7 +4653,7 @@ async function actionDuplicateProject() {
             URL.revokeObjectURL(link.href);
             // Importantly, we do NOT change the current appState.
         } else {
-            alert("Il nome del file non può essere vuoto.");
+            showToast("Il nome del file non può essere vuoto.", 'warning');
         }
     }
 }
@@ -4869,7 +4950,7 @@ async function actionRenameProject() {
             setDirty();
             render(); // Re-render to show the new name in the input
         } else {
-            alert("Il nome del progetto non può essere vuoto.");
+            showToast("Il nome del progetto non può essere vuoto.", 'warning');
         }
     }
 }
@@ -4926,9 +5007,9 @@ async function actionLoadMultipleProjects(event) {
                 loadedFilesP.classList.add('italic', 'text-gray-600');
             }
         }
-        alert(`${loadedProjectsData.length} progetti caricati con successo!`);
+        showToast(`${loadedProjectsData.length} progetti caricati con successo!`, 'success');
     } catch (error) {
-        alert(`Errore durante il caricamento dei progetti: ${error.message}`);
+        showToast(`Errore durante il caricamento dei progetti: ${error.message}`, 'error');
         // Reset in case of error
         loadedProjectsData = [];
         const loadedFilesP = document.getElementById('multi-project-loaded-files');
@@ -6872,7 +6953,7 @@ function generateMultiProjectExcelReport({ grouping }) {
     const { headers, rows } = gatherMultiProjectExcelData({ grouping });
 
     if (!rows || rows.length === 0) {
-        alert("Nessun dato valido da esportare per i progetti caricati.");
+        showToast("Nessun dato valido da esportare per i progetti caricati.", 'warning');
         return;
     }
 
@@ -6925,7 +7006,7 @@ function actionGenerateMultiProjectReport(format) {
     const grouping = document.querySelector('input[name="multireport-grouping"]:checked').value;
 
     if (loadedProjectsData.length === 0) {
-        alert("Nessun progetto caricato. Caricare i file di progetto prima di generare un report.");
+        showToast("Nessun progetto caricato. Caricare i file di progetto prima di generare un report.", 'warning');
         return;
     }
 
@@ -6939,7 +7020,7 @@ function actionGenerateMultiProjectReport(format) {
             const excelData = gatherMultiProjectExcelData({ grouping });
 
             if (!excelData || excelData.rows.length === 0) {
-                 alert("Nessun dato valido da esportare per i progetti caricati.");
+                 showToast("Nessun dato valido da esportare per i progetti caricati.", 'warning');
                  return;
             }
 
@@ -6955,7 +7036,7 @@ function actionGenerateMultiProjectReport(format) {
         }
     } catch (e) {
         console.error(`Error generating multi-project ${format} report:`, e);
-        alert(`Si è verificato un errore durante la generazione del report ${format}. Controlla la console per i dettagli.`);
+        showToast(`Si è verificato un errore durante la generazione del report ${format}. Controlla la console per i dettagli.`, 'error');
     }
 }
 
@@ -7605,19 +7686,21 @@ async function actionExportValidationReport(format) {
     }
     const suiteResult = appState.validation.suiteResults;
     if (!suiteResult || !Array.isArray(suiteResult.results) || suiteResult.results.length === 0) {
-        alert('Nessun risultato di validazione disponibile da esportare.');
+        showToast('Nessun risultato di validazione disponibile da esportare.', 'warning');
         return;
     }
 
     try {
         if (format === 'pdf') {
             exportValidationReportPdf(suiteResult);
+            showToast('Verbale di validazione (PDF) esportato con successo.', 'success');
         } else if (format === 'docx') {
             await exportValidationReportDocx(suiteResult);
+            showToast('Verbale di validazione (Word) esportato con successo.', 'success');
         }
     } catch (e) {
         console.error(`Errore durante l'esportazione del verbale di validazione (${format}):`, e);
-        alert(`Si è verificato un errore durante la generazione del verbale (${format}): ${e.message}`);
+        showToast(`Si è verificato un errore durante la generazione del verbale (${format}): ${e.message}`, 'error');
     }
 }
 
@@ -8622,7 +8705,7 @@ function executeExtendedUncertaintyValidation(testCase) {
 function actionGenerateReport(format) {
     const reportData = gatherReportData();
     if (!reportData || reportData.groups.length === 0) {
-        alert("Nessun dato da esportare. Selezionare almeno una voce per il report.");
+        showToast("Nessun dato da esportare. Selezionare almeno una voce per il report.", 'warning');
         return;
     }
 
@@ -8636,7 +8719,7 @@ function actionGenerateReport(format) {
         }
     } catch (e) {
         console.error(`Error generating ${format} report:`, e);
-        alert(`Si è verificato un errore durante la generazione del report ${format}. Controlla la console per i dettagli.`);
+        showToast(`Si è verificato un errore durante la generazione del report ${format}. Controlla la console per i dettagli.`, 'error');
     }
 }
 
@@ -8965,7 +9048,7 @@ function gatherReportData() {
         });
 
         if (activeParams.length === 0) {
-            alert("Per il report compatto, selezionare almeno una voce dalle sezioni indicate (es. 'Dati grezzi', 'Statistiche descrittive', 'Risultati finali').");
+            showToast("Per il report compatto, selezionare almeno una voce dalle sezioni indicate (es. 'Dati grezzi', 'Statistiche descrittive', 'Risultati finali').", 'warning');
             return null;
         }
 
@@ -9201,15 +9284,15 @@ async function actionAddMethod() {
         const cv_perc = parseFloat(modalBody.querySelector('#form-field-cv').value);
 
         if (!id || !name) {
-            alert("ID e Nome non possono essere vuoti.");
+            showToast("ID e Nome non possono essere vuoti.", 'warning');
             return;
         }
         if (isNaN(u_rif_perc) || isNaN(u_icv_perc) || isNaN(cv_perc)) {
-            alert("Tutti i campi dei criteri devono essere numeri validi.");
+            showToast("Tutti i campi dei criteri devono essere numeri validi.", 'warning');
             return;
         }
         if (appState.libraries.methods[id]) {
-            alert("Esiste già un metodo con questo ID.");
+            showToast("Esiste già un metodo con questo ID.", 'warning');
             return;
         }
 
@@ -9266,11 +9349,11 @@ async function actionEditMethod(id) {
         const cv_perc = parseFloat(modalBody.querySelector('#form-field-cv').value);
 
         if (!newName) {
-            alert("Il nome non può essere vuoto.");
+            showToast("Il nome non può essere vuoto.", 'warning');
             return;
         }
         if (isNaN(u_rif_perc) || isNaN(u_icv_perc) || isNaN(cv_perc)) {
-            alert("Tutti i campi dei criteri devono essere numeri validi.");
+            showToast("Tutti i campi dei criteri devono essere numeri validi.", 'warning');
             return;
         }
         appState.libraries.methods[id] = { name: newName, u_rif_perc, u_icv_perc, cv_perc };
