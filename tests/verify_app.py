@@ -1,18 +1,20 @@
 """
 Script di verifica automatica per MethodPrestations (UncCalib Web).
 
-Esegue in un browser Chromium reale:
-1. Controllo avvio pulito e assenza di errori JavaScript.
+Esegue in un browser Chromium reale con accesso esterno a internet BLOCCATO (modalità offline):
+1. Controllo avvio pulito, caricamento librerie locali (grafica, statistiche, PDF, Excel, Word)
+   e assenza totale di richieste verso internet.
 2. Esecuzione dell'intera batteria di validazione nella scheda 'Verifica Validazione'
-   (tutti i casi in VALIDATION_TEST_CASES devono risultare SUPERATI).
+   (tutti i casi in VALIDATION_TEST_CASES devono risultare SUPERATI) + download Verbale PDF e Word.
 3. Verifica del salvataggio automatico della bozza, ripristino alla riapertura
    (incluso escaping HTML) e pulizia automatica creando un nuovo progetto.
+4. Verifica calcolatore Retta dei Minimi Quadrati e cambio metodo di taratura.
+5. Verifica assenza totale di errori JavaScript non gestiti.
 """
 
 import functools
 import http.server
 import json
-import os
 import sys
 import threading
 from pathlib import Path
@@ -38,27 +40,50 @@ def start_local_server(directory: Path):
 
 def run_checks() -> int:
     server, port = start_local_server(REPO_ROOT)
-    url = f"http://127.0.0.1:{port}/index.html"
+    origin = f"http://127.0.0.1:{port}"
+    url = f"{origin}/index.html"
     page_errors: list[str] = []
+    blocked_external_requests: list[str] = []
 
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
-            context = browser.new_context()
+            context = browser.new_context(accept_downloads=True)
             page = context.new_page()
 
             page.on("pageerror", lambda err: page_errors.append(str(err)))
             page.on("dialog", lambda dialog: dialog.accept())
 
-            print(f"[1/5] Apertura applicazione su {url}...")
+            # Blocca ogni richiesta verso domini esterni per garantire il funzionamento 100% offline
+            def enforce_offline(route):
+                req_url = route.request.url
+                if req_url.startswith(origin) or req_url.startswith("data:") or req_url.startswith("blob:"):
+                    route.continue_()
+                else:
+                    blocked_external_requests.append(req_url)
+                    route.abort()
+
+            page.route("**/*", enforce_offline)
+
+            print(f"[1/6] Apertura applicazione offline su {url}...")
             page.goto(url, wait_until="networkidle", timeout=60000)
 
-            # Verifica che simple-statistics sia caricata correttamente
-            has_ss = page.evaluate("() => typeof window.ss !== 'undefined'")
-            if not has_ss:
-                raise RuntimeError(
-                    "Libreria simple-statistics (ss) non caricata: verificare l'accesso di rete ai CDN."
-                )
+            assert len(blocked_external_requests) == 0, (
+                f"Rilevate richieste verso siti esterni (l'app deve funzionare 100% offline): {blocked_external_requests}"
+            )
+
+            # Verifica che tutte le librerie locali essenziali siano caricate
+            libs_status = page.evaluate(
+                """() => ({
+                    ss: typeof window.ss !== 'undefined',
+                    jspdf: typeof window.jspdf !== 'undefined' && typeof window.jspdf.jsPDF === 'function',
+                    xlsx: typeof window.XLSX !== 'undefined',
+                    docx: typeof window.docx !== 'undefined',
+                    tailwindLoaded: getComputedStyle(document.getElementById('file-menu-button')).backgroundColor !== 'rgba(0, 0, 0, 0)'
+                })"""
+            )
+            for lib_name, loaded in libs_status.items():
+                assert loaded, f"Libreria/stile locale non caricato correttamente offline: {lib_name}"
 
             # Verifica avvio pulito (nessuna bozza, nessun modale aperto)
             draft_on_start = page.evaluate(
@@ -69,10 +94,10 @@ def run_checks() -> int:
                 "el => el.classList.contains('hidden')"
             )
             assert autosave_hidden, "L'indicatore di salvataggio automatico deve essere nascosto all'avvio."
-            print("  OK - Avvio pulito verificato.")
+            print("  OK - Avvio pulito 100% offline e tutte le librerie locali caricate.")
 
             # 2. Esecuzione completa della batteria di validazione
-            print("[2/5] Esecuzione della batteria completa di validazione...")
+            print("[2/6] Esecuzione della batteria completa di validazione (offline)...")
             page.click("#tab-validazione")
             page.click("#run-all-validation-btn")
             page.locator("#validation-suite-results-container").wait_for(state="visible", timeout=15000)
@@ -88,8 +113,8 @@ def run_checks() -> int:
             for idx, res in enumerate(suite_results["results"], start=1):
                 ok = bool(res.get("allPassed") and not res.get("error"))
                 mark = "PASS" if ok else "FAIL"
-                origin = "Norma/Guida" if res.get("sourceType") == "normative" else "Sintetico"
-                print(f"    [{mark}] {idx:02d}. {res['testName']} ({origin})")
+                origin_label = "Norma/Guida" if res.get("sourceType") == "normative" else "Sintetico"
+                print(f"    [{mark}] {idx:02d}. {res['testName']} ({origin_label})")
                 if not ok:
                     print(f"           Dettaglio errore/confronto: {json.dumps(res, ensure_ascii=False)}")
 
@@ -103,15 +128,34 @@ def run_checks() -> int:
                 "Banner CONFORME non visualizzato correttamente nella scheda Validazione."
             )
 
-            # Verifica che eseguire i test non segni il progetto come sporco
             still_hidden = page.locator("#autosave-status-text").evaluate(
                 "el => el.classList.contains('hidden')"
             )
             assert still_hidden, "L'esecuzione dei test non deve attivare il salvataggio automatico del progetto."
-            print("  OK - Tutti i test di validazione superati.")
+            print("  OK - Tutti i test di validazione superati offline.")
 
-            # 3. Verifica salvataggio automatico della bozza, ripristino ed escaping HTML
-            print("[3/5] Verifica salvataggio automatico bozza e ripristino...")
+            # 3. Verifica esportazione Verbale di Validazione in PDF e Word (offline)
+            print("[3/6] Verifica esportazione Verbale di Validazione PDF e Word (offline)...")
+            with page.expect_download(timeout=15000) as pdf_dl_info:
+                page.click("#btn-export-validation-pdf")
+            pdf_download = pdf_dl_info.value
+            pdf_path = Path(pdf_download.path())
+            assert pdf_download.suggested_filename.endswith(".pdf")
+            assert pdf_path.stat().st_size > 1000, "File PDF del verbale vuoto o troppo piccolo."
+
+            with page.expect_download(timeout=15000) as docx_dl_info:
+                page.click("#btn-export-validation-docx")
+            docx_download = docx_dl_info.value
+            docx_path = Path(docx_download.path())
+            assert docx_download.suggested_filename.endswith(".docx")
+            assert docx_path.stat().st_size > 1000, "File Word del verbale vuoto o troppo piccolo."
+            print(
+                f"  OK - Esportati offline: {pdf_download.suggested_filename} ({pdf_path.stat().st_size} B) "
+                f"e {docx_download.suggested_filename} ({docx_path.stat().st_size} B)."
+            )
+
+            # 4. Verifica salvataggio automatico della bozza, ripristino ed escaping HTML
+            print("[4/6] Verifica salvataggio automatico bozza e ripristino...")
             page.click("#tab-frontespizio")
             test_name = "Verifica CI <b>Sicurezza</b>"
             test_obj = "Controllo automatico salvataggio bozza"
@@ -130,12 +174,10 @@ def run_checks() -> int:
             assert parsed_draft["projectName"] == test_name
             assert "libraries" not in parsed_draft["state"], "Le librerie non devono essere duplicate nella bozza."
 
-            # Ricarica e ripristina
             page.reload(wait_until="networkidle", timeout=60000)
             page.locator("#choice-modal-backdrop").wait_for(state="visible", timeout=10000)
             modal_title = page.locator("#choice-modal-title").inner_text()
             assert "Bozza non salvata trovata" in modal_title, f"Titolo modale inatteso: {modal_title}"
-            # Verifica escaping HTML (nessun tag <b> iniettato dal nome progetto)
             injected_bold = page.locator("#choice-modal-body b").count()
             assert injected_bold == 0, "Rilevato tag <b> non escapato nel modale di ripristino bozza!"
 
@@ -144,7 +186,6 @@ def run_checks() -> int:
             assert page.input_value("#project-name") == test_name
             assert page.input_value("#project-objective") == test_obj
 
-            # Nuovo progetto deve pulire la bozza
             page.click("#file-menu-button")
             page.click("#btn-new-project")
             page.locator("#choice-modal-backdrop").wait_for(state="visible", timeout=5000)
@@ -157,8 +198,8 @@ def run_checks() -> int:
             assert draft_after_new is None, "La bozza deve essere rimossa dopo 'Nuovo Progetto'."
             print("  OK - Salvataggio automatico, ripristino e pulizia verificati.")
 
-            # 4. Verifica Retta dei Minimi Quadrati (riattivata)
-            print("[4/5] Verifica calcolatore Retta dei Minimi Quadrati...")
+            # 5. Verifica Retta dei Minimi Quadrati (riattivata)
+            print("[5/6] Verifica calcolatore Retta dei Minimi Quadrati...")
             page.click("#tab-taratura")
             page.click("#btn-select-regression")
             page.locator("#regression-calculator").wait_for(state="visible", timeout=5000)
@@ -173,7 +214,6 @@ def run_checks() -> int:
             assert "Campione Manuale" in reg_text, "Risultato Campione Manuale non visualizzato."
             assert "Errore di Calcolo" not in reg_text, f"Errore imprevisto nel calcolo regressione: {reg_text}"
 
-            # Verifica ritorno alla scelta metodo e cambio verso Fattore di Risposta con modale di conferma
             page.click("#btn-back-to-calibration-choice-1")
             page.locator("#calibration-choice").wait_for(state="visible", timeout=5000)
             page.click("#btn-select-response-factor")
@@ -183,16 +223,19 @@ def run_checks() -> int:
             page.locator("#responseFactor-calculator").wait_for(state="visible", timeout=5000)
             print("  OK - Retta dei Minimi Quadrati e cambio metodo verificati.")
 
-            # 5. Verifica assenza errori JavaScript
-            print("[5/5] Verifica assenza errori JavaScript non gestiti...")
+            # 6. Verifica assenza errori JavaScript e richieste esterne
+            print("[6/6] Verifica assenza errori JavaScript e isolamento offline...")
+            assert len(blocked_external_requests) == 0, (
+                f"Richieste esterne rilevate durante i test: {blocked_external_requests}"
+            )
             assert len(page_errors) == 0, f"Rilevati errori JavaScript in pagina: {page_errors}"
-            print("  OK - Nessun errore JavaScript rilevato.")
+            print("  OK - Zero richieste esterne e zero errori JavaScript rilevati.")
 
             browser.close()
     finally:
         server.shutdown()
 
-    print("\nTUTTI I CONTROLLI AUTOMATICI SONO STATI SUPERATI CON SUCCESSO!")
+    print("\nTUTTI I CONTROLLI AUTOMATICI OFFLINE SONO STATI SUPERATI CON SUCCESSO!")
     return 0
 
 

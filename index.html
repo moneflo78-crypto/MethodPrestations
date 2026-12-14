@@ -4,17 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Valutazione delle prestazioni del metodo applicato</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Librerie per calcoli statistici e esportazione -->
-    <script src="https://unpkg.com/simple-statistics@7.8.3/dist/simple-statistics.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <link rel="stylesheet" href="lib/tailwind.min.css">
+    <!-- Librerie locali per calcoli statistici e esportazione (funzionamento anche offline) -->
+    <script src="lib/simple-statistics.min.js"></script>
+    <script src="lib/jspdf.umd.min.js"></script>
+    <script src="lib/jspdf.plugin.autotable.min.js"></script>
+    <script src="lib/xlsx.full.min.js"></script>
     <script src="lib/docx.min.js"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-    <!-- LIBRERIA PER IL RENDERING DELLE FORMULE MATEMATICHE -->
-    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <!-- Libreria locale per il rendering delle formule matematiche -->
+    <script id="MathJax-script" async src="lib/mathjax-tex-mml-svg.js"></script>
     <link rel="stylesheet" href="style.css">
 </head>
 <body class="p-4 sm:p-6 md:p-8">
