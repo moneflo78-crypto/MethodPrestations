@@ -1,0 +1,46 @@
+name: Pubblicazione App su GitHub Pages
+
+on:
+  push:
+    branches: [feat/initial-project-structure, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  pubblica-app:
+    name: Pubblica MethodPrestations su GitHub Pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Scarica il codice del repository
+        uses: actions/checkout@v4
+
+      - name: Prepara i soli file dell'applicazione web
+        run: |
+          mkdir -p _site
+          cp index.html script.js style.css GUIDA_UTENTE.md MANUALE_TECNICO.md _site/
+          cp -r lib _site/
+          touch _site/.nojekyll
+
+      - name: Configura GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Carica il pacchetto da pubblicare
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+
+      - name: Pubblica su GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -23,10 +23,13 @@ Tutti i calcoli vengono eseguiti direttamente nel browser, in locale, senza invi
 
 ## Come usare l'applicazione
 
-Non è richiesta alcuna installazione:
+Non è richiesta alcuna installazione. Hai due modi:
 
-1. Scarica (o clona) questo repository sul tuo computer.
-2. Apri il file `index.html` con un browser moderno (Chrome, Edge, Firefox).
+1. **Direttamente online (sempre aggiornata):** apri il link ufficiale nel browser:  
+   **https://moneflo78-crypto.github.io/MethodPrestations/**
+2. **In locale dal computer:** scarica (o clona) questo repository e apri il file `index.html` con un browser moderno (Chrome, Edge, Firefox).
+
+*(In entrambi i casi tutti i tuoi dati analitici e le tue librerie restano salvati esclusivamente sul tuo computer e non vengono mai inviati a server esterni.)*
 
 ---
 
@@ -51,3 +54,4 @@ Non è richiesta alcuna installazione:
 | `test_project.json` | Progetto di esempio in formato JSON |
 | `tests/verify_app.py` | Script di verifica automatica (avvio pulito, tutti i test di validazione e salvataggio automatico) |
 | `.github/workflows/ci-validation.yml` | Controllo automatico su GitHub Actions eseguito a ogni modifica/proposta |
+| `.github/workflows/pages.yml` | Pubblicazione automatica dell'app web su GitHub Pages |
