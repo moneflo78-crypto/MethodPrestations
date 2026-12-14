@@ -27,7 +27,7 @@ Non è richiesta alcuna installazione. Hai due modi:
 
 1. **Direttamente online (sempre aggiornata):** apri il link ufficiale nel browser:  
    **https://moneflo78-crypto.github.io/MethodPrestations/**
-2. **In locale dal computer:** scarica (o clona) questo repository e apri il file `index.html` con un browser moderno (Chrome, Edge, Firefox).
+2. **In locale dal computer (anche senza internet):** scarica (o clona) questo repository e apri il file `index.html` con un browser moderno (Chrome, Edge, Firefox). Tutte le librerie di grafica, calcolo, formule ed esportazione sono incluse localmente nella cartella `lib/`.
 
 *(In entrambi i casi tutti i tuoi dati analitici e le tue librerie restano salvati esclusivamente sul tuo computer e non vengono mai inviati a server esterni.)*
 
@@ -47,11 +47,11 @@ Non è richiesta alcuna installazione. Hai due modi:
 | `index.html` | Pagina principale e interfaccia utente dell'applicazione |
 | `script.js` | Logica applicativa, calcoli statistici, incertezza, reportistica e validazione |
 | `style.css` | Stili personalizzati dell'interfaccia |
-| `lib/docx.min.js` | Libreria locale per l'esportazione dei report in formato Word (`.docx`) |
+| `lib/` | Librerie locali per funzionamento 100% offline (grafica Tailwind, statistiche, PDF, Excel, Word e formule MathJax) |
 | `GUIDA_UTENTE.md` | Guida operativa per l'utente |
 | `MANUALE_TECNICO.md` | Documentazione matematica e tecnica |
 | `unccalib.py` | Script Python standalone per il calcolo dell'incertezza da retta dei minimi quadrati |
 | `test_project.json` | Progetto di esempio in formato JSON |
-| `tests/verify_app.py` | Script di verifica automatica (avvio pulito, tutti i test di validazione e salvataggio automatico) |
+| `tests/verify_app.py` | Script di verifica automatica offline (avvio pulito, tutti i test di validazione, esportazioni, bozza automatica e retta di taratura) |
 | `.github/workflows/ci-validation.yml` | Controllo automatico su GitHub Actions eseguito a ogni modifica/proposta |
 | `.github/workflows/pages.yml` | Pubblicazione automatica dell'app web su GitHub Pages |
