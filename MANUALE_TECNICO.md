@@ -32,6 +32,7 @@ Questo documento descrive in dettaglio le formule matematiche e le procedure uti
 8.  **Calcolo dell'Incertezza Massima Garantita**
 9.  **Regole di Arrotondamento e Presentazione dei Risultati**
 10. **Validazione del Software**
+11. **Architettura Modulare del Codice (`js/`)**
 
 ---
 
@@ -435,3 +436,26 @@ I criteri di accettabilità per il superamento del test sono:
 
 10. **Test Sintetico: Incertezza Estesa (Aggregazione)**
     - **Obiettivo:** Verificare l'algoritmo finale di aggregazione (Root Sum Square) dei contributi (Ripetibilità, Bias, Taratura) e il calcolo dei gradi di libertà effettivi ($\nu_{eff}$) e del fattore di copertura $k$.
+
+---
+
+### SEZIONE 11: ARCHITETTURA MODULARE DEL CODICE (`js/`)
+
+Per facilitare la manutenzione e l'aggiunta di futuri casi normativi o calcoli senza compromettere la compatibilità 100% offline (inclusa l'apertura diretta tramite doppio clic su `index.html` via protocollo `file://`), il codice JavaScript è organizzato in moduli ordinati caricati in sequenza da `index.html`:
+
+| Ordine | File | Responsabilità principale |
+| :---: | :--- | :--- |
+| 1 | `js/validation-cases.js` | Elenco dei casi di test di validazione (`VALIDATION_TEST_CASES`, norme ufficiali e verifiche interne). |
+| 2 | `js/statistics.js` | Motore statistico puro e tabelle di riferimento (Shapiro-Wilk, Huber, Dixon, Grubbs, statistiche descrittive, regressione lineare, *t* di Student). |
+| 3 | `js/state-and-utils.js` | Stato dell'applicazione (`appState`), librerie predefinite, utilità di formattazione, finestre modali, salvataggio automatico bozza e notifiche toast. |
+| 4 | `js/render.js` | Tutte le funzioni di disegno dell'interfaccia utente (`render*`) e il cambio schede. |
+| 5 | `js/calculations.js` | Calcoli di laboratorio: campioni e SST, taratura (retta e fattore di risposta), preparazione/diluizioni/spike, criteri di incertezza garantita e incertezza estesa. |
+| 6 | `js/libraries-and-projects.js` | Gestione archivi (vetreria, pipette, bilance, metodi) e ciclo di vita dei file di progetto (nuovo, apri, salva, duplica, rinomina, recenti). |
+| 7 | `js/reports.js` | Generazione dei report singoli e multi-progetto nei formati PDF, Excel e Word. |
+| 8 | `js/validation.js` | Motore della scheda *Verifica Validazione* ed esportazione del Verbale di Validazione in PDF e Word. |
+| 9 | `script.js` | Punto di avvio dell'applicazione (`main()`) e collegamento dei pulsanti ed eventi dell'interfaccia. |
+
+**Note di manutenzione:**
+- Tutti i file della cartella `js/` vengono inclusi automaticamente nella pubblicazione su GitHub Pages (`.github/workflows/pages.yml`) e verificati dal controllore automatico (`.github/workflows/ci-validation.yml`).
+- In caso di rigenerazione del foglio di stile compilato `lib/tailwind.min.css`, includere nel parametro `--content` anche i nuovi moduli (`"./index.html,./script.js,./js/*.js"`).
+
