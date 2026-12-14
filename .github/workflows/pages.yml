@@ -30,7 +30,7 @@ jobs:
         run: |
           mkdir -p _site
           cp index.html script.js style.css GUIDA_UTENTE.md MANUALE_TECNICO.md _site/
-          cp -r lib _site/
+          cp -r lib js _site/
           touch _site/.nojekyll
 
       - name: Configura GitHub Pages
