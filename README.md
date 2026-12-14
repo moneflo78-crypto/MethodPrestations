@@ -45,8 +45,9 @@ Non è richiesta alcuna installazione. Hai due modi:
 | File / Cartella | Descrizione |
 | :--- | :--- |
 | `index.html` | Pagina principale e interfaccia utente dell'applicazione |
-| `script.js` | Logica applicativa, calcoli statistici, incertezza, reportistica e validazione |
-| `style.css` | Stili personalizzati dell'interfaccia |
+| `script.js` | Punto di avvio dell'applicazione e collegamento dei pulsanti/eventi |
+| `js/` | Moduli JavaScript ordinati per argomento (`validation-cases.js`, `statistics.js`, `state-and-utils.js`, `render.js`, `calculations.js`, `libraries-and-projects.js`, `reports.js`, `validation.js`) |
+| `style.css` | Stili personalizzati dell'interfaccia e notifiche toast |
 | `lib/` | Librerie locali per funzionamento 100% offline (grafica Tailwind, statistiche, PDF, Excel, Word e formule MathJax) |
 | `GUIDA_UTENTE.md` | Guida operativa per l'utente |
 | `MANUALE_TECNICO.md` | Documentazione matematica e tecnica |
