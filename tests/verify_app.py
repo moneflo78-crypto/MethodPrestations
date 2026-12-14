@@ -65,7 +65,7 @@ def run_checks() -> int:
 
             page.route("**/*", enforce_offline)
 
-            print(f"[1/6] Apertura applicazione offline su {url}...")
+            print(f"[1/7] Apertura applicazione offline su {url}...")
             page.goto(url, wait_until="networkidle", timeout=60000)
 
             assert len(blocked_external_requests) == 0, (
@@ -97,7 +97,7 @@ def run_checks() -> int:
             print("  OK - Avvio pulito 100% offline e tutte le librerie locali caricate.")
 
             # 2. Esecuzione completa della batteria di validazione
-            print("[2/6] Esecuzione della batteria completa di validazione (offline)...")
+            print("[2/7] Esecuzione della batteria completa di validazione (offline)...")
             page.click("#tab-validazione")
             page.click("#run-all-validation-btn")
             page.locator("#validation-suite-results-container").wait_for(state="visible", timeout=15000)
@@ -135,7 +135,7 @@ def run_checks() -> int:
             print("  OK - Tutti i test di validazione superati offline.")
 
             # 3. Verifica esportazione Verbale di Validazione in PDF e Word (offline)
-            print("[3/6] Verifica esportazione Verbale di Validazione PDF e Word (offline)...")
+            print("[3/7] Verifica esportazione Verbale di Validazione PDF e Word (offline)...")
             with page.expect_download(timeout=15000) as pdf_dl_info:
                 page.click("#btn-export-validation-pdf")
             pdf_download = pdf_dl_info.value
@@ -155,7 +155,7 @@ def run_checks() -> int:
             )
 
             # 4. Verifica salvataggio automatico della bozza, ripristino ed escaping HTML
-            print("[4/6] Verifica salvataggio automatico bozza e ripristino...")
+            print("[4/7] Verifica salvataggio automatico bozza e ripristino...")
             page.click("#tab-frontespizio")
             test_name = "Verifica CI <b>Sicurezza</b>"
             test_obj = "Controllo automatico salvataggio bozza"
@@ -199,7 +199,7 @@ def run_checks() -> int:
             print("  OK - Salvataggio automatico, ripristino e pulizia verificati.")
 
             # 5. Verifica Retta dei Minimi Quadrati (riattivata)
-            print("[5/6] Verifica calcolatore Retta dei Minimi Quadrati...")
+            print("[5/7] Verifica calcolatore Retta dei Minimi Quadrati...")
             page.click("#tab-taratura")
             page.click("#btn-select-regression")
             page.locator("#regression-calculator").wait_for(state="visible", timeout=5000)
@@ -223,8 +223,23 @@ def run_checks() -> int:
             page.locator("#responseFactor-calculator").wait_for(state="visible", timeout=5000)
             print("  OK - Retta dei Minimi Quadrati e cambio metodo verificati.")
 
-            # 6. Verifica assenza errori JavaScript e richieste esterne
-            print("[6/6] Verifica assenza errori JavaScript e isolamento offline...")
+            # 6. Verifica notifiche moderne non bloccanti (Toast) al posto dei vecchi alert()
+            print("[6/7] Verifica notifiche moderne non bloccanti (Toast)...")
+            native_dialogs: list[str] = []
+            page.on("dialog", lambda d: native_dialogs.append(d.type))
+            page.click("#tab-report-progetto")
+            page.click("#btn-export-pdf")
+            toast_locator = page.locator("#toast-container .toast-item.toast-warning").last
+            toast_locator.wait_for(state="visible", timeout=5000)
+            toast_msg = toast_locator.locator(".toast-message").inner_text()
+            assert "Nessun dato da esportare" in toast_msg, f"Messaggio toast inatteso: {toast_msg}"
+            assert "alert" not in native_dialogs, "È comparso un vecchio alert() del browser!"
+            toast_locator.locator(".toast-close").click()
+            toast_locator.wait_for(state="detached", timeout=5000)
+            print("  OK - Notifiche toast non bloccanti verificate (nessun vecchio alert).")
+
+            # 7. Verifica assenza errori JavaScript e richieste esterne
+            print("[7/7] Verifica assenza errori JavaScript e isolamento offline...")
             assert len(blocked_external_requests) == 0, (
                 f"Richieste esterne rilevate durante i test: {blocked_external_requests}"
             )

@@ -27,3 +27,80 @@ body { font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Sego
 
 .data-table td { padding: 8px 12px; text-align: left; border-top: 1px solid #e5e7eb; }
 .data-table tr:nth-child(even) { background-color: #f9fafb; }
+
+/* Notifiche non bloccanti (Toast) */
+.toast-container {
+    position: fixed;
+    bottom: 1.25rem;
+    right: 1.25rem;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    max-width: min(24rem, calc(100vw - 2rem));
+    pointer-events: none;
+}
+.toast-item {
+    pointer-events: auto;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.875rem 1rem;
+    border-radius: 0.625rem;
+    background-color: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-left-width: 4px;
+    box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.16), 0 4px 10px -4px rgba(15, 23, 42, 0.08);
+    font-size: 0.875rem;
+    line-height: 1.35;
+    color: #1f2937;
+    opacity: 0;
+    transform: translateY(10px);
+    transition: opacity 0.22s ease, transform 0.22s ease;
+}
+.toast-item.toast-visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+.toast-item.toast-hiding {
+    opacity: 0;
+    transform: translateY(6px);
+}
+.toast-success { border-left-color: #16a34a; background-color: #f0fdf4; color: #14532d; }
+.toast-warning { border-left-color: #d97706; background-color: #fffbeb; color: #78350f; }
+.toast-error   { border-left-color: #dc2626; background-color: #fef2f2; color: #7f1d1d; }
+.toast-info    { border-left-color: #2563eb; background-color: #eff6ff; color: #1e3a8a; }
+.toast-icon {
+    flex-shrink: 0;
+    width: 1.35rem;
+    height: 1.35rem;
+    border-radius: 9999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 0.8rem;
+    margin-top: 0.05rem;
+}
+.toast-success .toast-icon { background-color: #bbf7d0; color: #15803d; }
+.toast-warning .toast-icon { background-color: #fde68a; color: #b45309; }
+.toast-error   .toast-icon { background-color: #fecaca; color: #b91c1c; }
+.toast-info    .toast-icon { background-color: #bfdbfe; color: #1d4ed8; }
+.toast-message {
+    flex: 1;
+    word-break: break-word;
+}
+.toast-close {
+    flex-shrink: 0;
+    background: transparent;
+    border: none;
+    color: inherit;
+    opacity: 0.6;
+    font-size: 1.15rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 0.15rem;
+}
+.toast-close:hover {
+    opacity: 1;
+}
