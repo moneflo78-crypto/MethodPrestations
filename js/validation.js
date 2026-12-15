@@ -19,7 +19,11 @@ function getValidationExecutor(type) {
         'sst-analysis': executeSSTValidation,
         'treatment-dilution': executeTreatmentValidation,
         'expanded-uncertainty': executeExtendedUncertaintyValidation,
-        'welch-satterthwaite': executeWelchSatterthwaiteValidation
+        'welch-satterthwaite': executeWelchSatterthwaiteValidation,
+        'matrix-spike': executeMatrixSpikeValidation,
+        'treatment-extraction-concentration': executeExtractionConcentrationValidation,
+        'calibration-solution': executeCalibrationSolutionValidation,
+        'guaranteed-uncertainty': executeGuaranteedUncertaintyValidation
     };
     return executors[type] || null;
 }
@@ -1594,4 +1598,558 @@ function executeWelchSatterthwaiteValidation(testCase) {
         error: null
     };
 }
+
+function executeMatrixSpikeValidation(testCase) {
+    const inp = testCase.inputs;
+    const exp = testCase.expectedResults;
+
+    const backupSamples = deepCopy(appState.samples);
+    const backupResults = deepCopy(appState.results);
+    const backupSpike = deepCopy(appState.spikeUncertainty);
+    const backupTreatments = deepCopy(appState.treatments);
+    const backupCalibration = deepCopy(appState.calibration);
+    const backupRf = deepCopy(appState.rfCalibration);
+    const backupLibraries = deepCopy(appState.libraries);
+
+    const mockSampleId = 9001;
+    const mockPipetteId = "MockPipette_Spike";
+    const mockFlaskId = "MockFlask_Spike";
+
+    let spikeRes = null;
+    try {
+        appState.libraries.pipettes[mockPipetteId] = {
+            calibrationPoints: [
+                { volume: 1, U_rel_percent: 1.0 },
+                { volume: 5, U_rel_percent: 0.4 },
+                { volume: 10, U_rel_percent: 0.2 }
+            ]
+        };
+        appState.libraries.glassware[mockFlaskId] = {
+            volume: inp.step1_flask_mL,
+            uncertainty: inp.step1_flask_tol_mL
+        };
+
+        appState.samples = [{
+            id: mockSampleId,
+            name: "MockSpikeSample",
+            unit: inp.target_unit,
+            expectedValue: inp.nominal_value_ug_L,
+            mode: 'standard'
+        }];
+        appState.results = {
+            [mockSampleId]: {
+                statistics: { mean: inp.measured_mean_ug_L, cv_percent: 1.5, n: 10 }
+            }
+        };
+        appState.treatments = [];
+        appState.calibration.results = null;
+        appState.rfCalibration.results = null;
+
+        appState.spikeUncertainty = {
+            useCommonReferenceMaterial: false,
+            commonReferenceMaterial: { initialConcentration: null, initialUncertainty: null, unit: 'mg/L' },
+            [mockSampleId]: {
+                initialConcentration: inp.crm_conc_mg_L,
+                initialUncertainty: inp.crm_U_perc_k2,
+                unit: 'mg/L',
+                steps: [
+                    {
+                        id: "ms-step-1",
+                        dilutionType: 'bringToVolume',
+                        dilutionFlask: mockFlaskId,
+                        withdrawals: inp.step1_withdrawals_mL.map((v, idx) => ({
+                            id: `ms-w-1-${idx}`,
+                            pipette: mockPipetteId,
+                            volume: v
+                        }))
+                    },
+                    {
+                        id: "ms-step-2",
+                        dilutionType: 'addSolvent',
+                        dilutionFlask: null,
+                        withdrawals: [{ id: "ms-w-2-0", pipette: mockPipetteId, volume: inp.step2_withdrawal_mL }],
+                        addedSolventPipette: mockPipetteId,
+                        addedSolventVolume: inp.step2_added_solvent_mL
+                    }
+                ],
+                results: null
+            }
+        };
+
+        actionCalculateSpikeUncertainty(mockSampleId);
+        spikeRes = deepCopy(appState.spikeUncertainty[mockSampleId]?.results);
+        if (!spikeRes) throw new Error("Calcolo Matrix Spike non ha prodotto risultati.");
+    } catch (e) {
+        return { error: e.message };
+    } finally {
+        appState.samples = backupSamples;
+        appState.results = backupResults;
+        appState.spikeUncertainty = backupSpike;
+        appState.treatments = backupTreatments;
+        appState.calibration = backupCalibration;
+        appState.rfCalibration = backupRf;
+        appState.libraries = backupLibraries;
+    }
+
+    const comparison = {};
+    let allTestsPassed = true;
+
+    const passConc = Math.abs(spikeRes.finalConcentration - exp.final_conc) < 0.001;
+    if (!passConc) allTestsPassed = false;
+    comparison[`Concentrazione Finale (${inp.target_unit})`] = {
+        calculated: spikeRes.finalConcentration.toFixed(4),
+        expected: exp.final_conc.toFixed(4),
+        pass: passConc,
+        difference: spikeRes.finalConcentration - exp.final_conc
+    };
+
+    const passU = Math.abs(spikeRes.u_comp_rel_perc - exp.u_comp_rel_perc) < 0.001;
+    if (!passU) allTestsPassed = false;
+    comparison['u_composta relativa (%)'] = {
+        calculated: spikeRes.u_comp_rel_perc.toFixed(4),
+        expected: exp.u_comp_rel_perc.toFixed(4),
+        pass: passU,
+        difference: spikeRes.u_comp_rel_perc - exp.u_comp_rel_perc
+    };
+
+    const prepOk = Boolean(spikeRes.preparationCheck?.isCorrect);
+    const passPrep = prepOk === exp.preparation_ok;
+    if (!passPrep) allTestsPassed = false;
+    comparison['Controllo Preparazione (< 0,5%)'] = {
+        calculated: prepOk.toString(),
+        expected: exp.preparation_ok.toString(),
+        pass: passPrep,
+        difference: NaN
+    };
+
+    const accOk = Boolean(spikeRes.accuracyCheck?.isAccurate);
+    const passAcc = accOk === exp.accuracy_ok;
+    if (!passAcc) allTestsPassed = false;
+    comparison['Controllo Accuratezza (<= 2)'] = {
+        calculated: accOk.toString(),
+        expected: exp.accuracy_ok.toString(),
+        pass: passAcc,
+        difference: NaN
+    };
+
+    const calculationSteps = [
+        {
+            step: "Conversione Unità e CRM",
+            formula: "$$u_{CRM,rel} = \\frac{U\\%}{200}$$",
+            value: `${(inp.crm_conc_mg_L * 1000).toFixed(0)} ${inp.target_unit} (u_rel = ${(inp.crm_U_perc_k2 / 2).toFixed(2)}%)`,
+            notes: "Conversione automatica mg/L -> µg/L e incertezza certificata k=2"
+        },
+        {
+            step: "Passaggio 1 (Matraccio + volume intermedio 3 mL)",
+            formula: "$$C_1 = C_0 \\cdot \\frac{V_{tot}}{V_{matr}}$$",
+            value: "400.0000 µg/L",
+            notes: "Prelievo da 3 mL tra [1, 5] mL usa max(1,0%, 0,4%) = 1,0%"
+        },
+        {
+            step: "Passaggio 2 (Aggiunta Solvente)",
+            formula: "$$C_2 = C_1 \\cdot \\frac{V_i}{V_i + V_a}$$",
+            value: `${spikeRes.finalConcentration.toFixed(4)} ${inp.target_unit}`,
+            notes: `u_comp = ${spikeRes.u_comp_rel_perc.toFixed(4)}% (actionCalculateSpikeUncertainty)`
+        },
+        {
+            step: "Controlli Preparazione e Accuratezza",
+            formula: "$$|C_{nom} - C_{calc}| < 0.5\\%\\ C_{nom};\\ \\frac{|\\bar{x} - C_{nom}|}{u_{abs}} \\le 2$$",
+            value: `${prepOk ? 'Prep. OK' : 'Prep. Fallita'} | ${accOk ? 'Acc. OK' : 'Acc. Fallita'}`,
+            notes: `${spikeRes.preparationCheck?.details || ''} | ${spikeRes.accuracyCheck?.details || ''}`
+        }
+    ];
+
+    return {
+        testId: testCase.id,
+        testName: testCase.name,
+        inputs: testCase.inputs,
+        comparison: comparison,
+        allPassed: allTestsPassed,
+        calculationSteps: calculationSteps,
+        passCondition: testCase.passCondition,
+        error: null
+    };
+}
+
+function executeExtractionConcentrationValidation(testCase) {
+    const inp = testCase.inputs;
+    const exp = testCase.expectedResults;
+
+    const backupTreatments = deepCopy(appState.treatments);
+    const backupLibraries = deepCopy(appState.libraries);
+    const backupCalibration = deepCopy(appState.calibration);
+    const backupRf = deepCopy(appState.rfCalibration);
+
+    const mockSampleId = 9002;
+    const mockTreatmentSampleId = "mock-ts-ext-conc";
+    const mockPipetteId = "MockPipette_Ext";
+    const mockFlask500 = "MockFlask_500";
+    const mockFlask100 = "MockFlask_100";
+    const mockFlask10 = "MockFlask_10";
+
+    let trRes = null;
+    try {
+        appState.libraries.pipettes[mockPipetteId] = {
+            calibrationPoints: [{ volume: 5, U_rel_percent: inp.pipette_U_perc_5mL }]
+        };
+        appState.libraries.glassware[mockFlask500] = { volume: inp.extraction_initial_flask_mL, uncertainty: inp.extraction_initial_tol_mL };
+        appState.libraries.glassware[mockFlask100] = { volume: inp.conc_initial_flask_mL, uncertainty: inp.conc_initial_tol_mL };
+        appState.libraries.glassware[mockFlask10] = { volume: inp.conc_final_flask_mL, uncertainty: inp.conc_final_tol_mL };
+        appState.calibration.results = null;
+        appState.rfCalibration.results = null;
+
+        appState.treatments = [{
+            id: mockTreatmentSampleId,
+            sampleId: mockSampleId,
+            treatments: [
+                {
+                    id: "mock-ext-1",
+                    type: 'estrazione',
+                    source: {
+                        type: 'manual',
+                        manualConcentration: inp.initial_conc,
+                        manualUncertainty: inp.initial_U_perc_k2
+                    },
+                    initialVolumeFlask: mockFlask500,
+                    extractionMethod: 'pipetta',
+                    finalVolumeAliquots: inp.extraction_aliquots_mL.map((v, idx) => ({
+                        id: `mock-aliq-${idx}`,
+                        pipette: mockPipetteId,
+                        volume: v
+                    })),
+                    results: null
+                },
+                {
+                    id: "mock-conc-2",
+                    type: 'concentrazione',
+                    initialVolumeFlask: mockFlask100,
+                    finalVolumeFlask: mockFlask10,
+                    results: null
+                }
+            ],
+            results: null
+        }];
+
+        actionCalculateTreatmentChain(mockTreatmentSampleId);
+        trRes = deepCopy(appState.treatments[0]?.results);
+        if (!trRes) throw new Error("Calcolo catena Estrazione + Concentrazione non ha prodotto risultati.");
+    } catch (e) {
+        return { error: e.message };
+    } finally {
+        appState.treatments = backupTreatments;
+        appState.libraries = backupLibraries;
+        appState.calibration = backupCalibration;
+        appState.rfCalibration = backupRf;
+    }
+
+    const comparison = {};
+    let allTestsPassed = true;
+
+    const passConc = Math.abs(trRes.finalConcentration - exp.final_conc) < 0.01;
+    if (!passConc) allTestsPassed = false;
+    comparison['Concentrazione Finale'] = {
+        calculated: trRes.finalConcentration.toFixed(2),
+        expected: exp.final_conc.toFixed(2),
+        pass: passConc,
+        difference: trRes.finalConcentration - exp.final_conc
+    };
+
+    const passU = Math.abs(trRes.u_comp_rel_perc - exp.u_comp_rel_perc) < 0.001;
+    if (!passU) allTestsPassed = false;
+    comparison['u_combinata relativa (%)'] = {
+        calculated: trRes.u_comp_rel_perc.toFixed(4),
+        expected: exp.u_comp_rel_perc.toFixed(4),
+        pass: passU,
+        difference: trRes.u_comp_rel_perc - exp.u_comp_rel_perc
+    };
+
+    const calculationSteps = [
+        {
+            step: "Passaggio 1: Estrazione (Matraccio -> 2 Aliquote Pipetta)",
+            formula: "$$C_1 = C_0 \\cdot \\frac{V_{in}}{V_{aliq1} + V_{aliq2}}$$",
+            value: `${(inp.initial_conc * inp.extraction_initial_flask_mL / (inp.extraction_aliquots_mL.reduce((a, b) => a + b, 0))).toFixed(2)}`,
+            notes: `Da ${inp.extraction_initial_flask_mL} mL a ${inp.extraction_aliquots_mL.join(' + ')} mL`
+        },
+        {
+            step: "Passaggio 2: Concentrazione (Matraccio -> Matraccio)",
+            formula: "$$C_2 = C_1 \\cdot \\frac{V_{in}}{V_{fin}}$$",
+            value: trRes.finalConcentration.toFixed(2),
+            notes: `Da ${inp.conc_initial_flask_mL} mL a ${inp.conc_final_flask_mL} mL`
+        },
+        {
+            step: "Propagazione Incertezza Composta",
+            formula: "$$u_{rel} = \\sqrt{u_{init}^2 + u_{ext}^2 + u_{conc}^2}$$",
+            value: `${trRes.u_comp_rel_perc.toFixed(4)} %`,
+            notes: "Calcolato da actionCalculateTreatmentChain"
+        }
+    ];
+
+    return {
+        testId: testCase.id,
+        testName: testCase.name,
+        inputs: testCase.inputs,
+        comparison: comparison,
+        allPassed: allTestsPassed,
+        calculationSteps: calculationSteps,
+        passCondition: testCase.passCondition,
+        error: null
+    };
+}
+
+function executeCalibrationSolutionValidation(testCase) {
+    const inp = testCase.inputs;
+    const exp = testCase.expectedResults;
+
+    const backupCalibration = deepCopy(appState.calibration);
+    const backupCalSol = deepCopy(appState.calibrationSolutionUncertainty);
+    const backupLibraries = deepCopy(appState.libraries);
+
+    const mockPointId = "mock-calsol-pt1";
+    const mockPipetteId = "MockPipette_CalSol";
+    const mockFlaskId = "MockFlask_CalSol";
+
+    let calSolRes = null;
+    try {
+        appState.libraries.pipettes[mockPipetteId] = {
+            calibrationPoints: [
+                { volume: inp.step2_vol_mL, U_rel_percent: inp.step2_pipette_U_perc },
+                { volume: inp.step1_vol_mL, U_rel_percent: inp.step1_pipette_U_perc }
+            ]
+        };
+        appState.libraries.glassware[mockFlaskId] = {
+            volume: inp.step1_flask_mL,
+            uncertainty: inp.flask_tol_mL
+        };
+
+        appState.calibration.points = [{ id: mockPointId, x: exp.final_conc, y: 1000, unit: inp.target_unit }];
+        appState.calibrationSolutionUncertainty = {
+            [mockPointId]: {
+                initialConcentration: inp.stock_conc_mg_L,
+                initialUncertainty: inp.stock_U_perc_k2,
+                unit: 'mg/L',
+                steps: [
+                    {
+                        id: "cs-step-1",
+                        dilutionFlask: mockFlaskId,
+                        withdrawals: [{ id: "cs-w-1", pipette: mockPipetteId, volume: inp.step1_vol_mL }]
+                    },
+                    {
+                        id: "cs-step-2",
+                        dilutionFlask: mockFlaskId,
+                        withdrawals: [{ id: "cs-w-2", pipette: mockPipetteId, volume: inp.step2_vol_mL }]
+                    }
+                ],
+                results: null
+            }
+        };
+
+        actionCalculateCalibrationSolutionUncertainty(mockPointId);
+        calSolRes = deepCopy(appState.calibrationSolutionUncertainty[mockPointId]?.results);
+        if (!calSolRes) throw new Error("Calcolo soluzione di taratura non ha prodotto risultati.");
+    } catch (e) {
+        return { error: e.message };
+    } finally {
+        appState.calibration = backupCalibration;
+        appState.calibrationSolutionUncertainty = backupCalSol;
+        appState.libraries = backupLibraries;
+    }
+
+    const comparison = {};
+    let allTestsPassed = true;
+
+    const passConc = Math.abs(calSolRes.finalConcentration - exp.final_conc) < 0.001;
+    if (!passConc) allTestsPassed = false;
+    comparison[`Concentrazione Finale (${inp.target_unit})`] = {
+        calculated: calSolRes.finalConcentration.toFixed(4),
+        expected: exp.final_conc.toFixed(4),
+        pass: passConc,
+        difference: calSolRes.finalConcentration - exp.final_conc
+    };
+
+    const passUrel = Math.abs(calSolRes.u_comp_rel_perc - exp.u_comp_rel_perc) < 0.001;
+    if (!passUrel) allTestsPassed = false;
+    comparison['u_composta relativa (%)'] = {
+        calculated: calSolRes.u_comp_rel_perc.toFixed(4),
+        expected: exp.u_comp_rel_perc.toFixed(4),
+        pass: passUrel,
+        difference: calSolRes.u_comp_rel_perc - exp.u_comp_rel_perc
+    };
+
+    const passUabs = Math.abs(calSolRes.u_comp - exp.u_comp_abs) < 0.001;
+    if (!passUabs) allTestsPassed = false;
+    comparison[`u_composta assoluta (${inp.target_unit})`] = {
+        calculated: calSolRes.u_comp.toFixed(4),
+        expected: exp.u_comp_abs.toFixed(4),
+        pass: passUabs,
+        difference: calSolRes.u_comp - exp.u_comp_abs
+    };
+
+    const calculationSteps = [
+        {
+            step: "Conversione Standard Madre",
+            formula: "$$C_0(\\mu g/L) = C_0(mg/L) \\cdot 1000$$",
+            value: `${(inp.stock_conc_mg_L * 1000).toFixed(0)} ${inp.target_unit}`,
+            notes: `u_rel(CRM) = ${(inp.stock_U_perc_k2 / 2).toFixed(2)}% (k=2)`
+        },
+        {
+            step: "Diluizione 1 + Diluizione 2",
+            formula: "$$C_{fin} = C_0 \\cdot \\frac{V_1}{V_{m1}} \\cdot \\frac{V_2}{V_{m2}}$$",
+            value: `${calSolRes.finalConcentration.toFixed(4)} ${inp.target_unit}`,
+            notes: `${inp.step1_vol_mL}->${inp.step1_flask_mL} mL e ${inp.step2_vol_mL}->${inp.step2_flask_mL} mL`
+        },
+        {
+            step: "Incertezza Composta Finale",
+            formula: "$$u_{comp} = \\sqrt{u_{CRM}^2 + u_{pip1}^2 + u_{m1}^2 + u_{pip2}^2 + u_{m2}^2}$$",
+            value: `${calSolRes.u_comp_rel_perc.toFixed(4)} % (${calSolRes.u_comp.toFixed(4)} ${inp.target_unit})`,
+            notes: "Calcolato da actionCalculateCalibrationSolutionUncertainty"
+        }
+    ];
+
+    return {
+        testId: testCase.id,
+        testName: testCase.name,
+        inputs: testCase.inputs,
+        comparison: comparison,
+        allPassed: allTestsPassed,
+        calculationSteps: calculationSteps,
+        passCondition: testCase.passCondition,
+        error: null
+    };
+}
+
+function executeGuaranteedUncertaintyValidation(testCase) {
+    const inp = testCase.inputs;
+    const exp = testCase.expectedResults;
+
+    const mockSampleId = 9004;
+    const mockProjectState = {
+        project: { method: "Method_Mock" },
+        samples: [{ id: mockSampleId, name: "GuarMock", expectedValue: inp.expected_value, mode: 'standard' }],
+        results: { [mockSampleId]: { statistics: { mean: inp.expected_value, cv_percent: 1.0, n: 10 } } },
+        treatments: [{
+            id: "tr-guar-mock",
+            sampleId: mockSampleId,
+            treatments: [{
+                id: "tg-1",
+                type: 'diluizione',
+                dilutionType: 'bringToVolume',
+                dilutionFlask: "Flask_100",
+                withdrawals: [{ id: "wg-1", pipette: "Pip_A", volume: inp.withdrawal_vol_mL }]
+            }]
+        }],
+        libraries: {
+            methods: {
+                "Method_Mock": {
+                    cv_perc: inp.method_cv_max_perc,
+                    u_icv_perc: inp.method_icv_max_perc,
+                    u_rif_perc: inp.method_rif_U_perc_k2
+                }
+            },
+            pipettes: {
+                "Pip_A": {
+                    calibrationPoints: [
+                        { volume: 1, U_rel_percent: inp.pipette_A_U_perc_1_5_10[0] },
+                        { volume: 5, U_rel_percent: inp.pipette_A_U_perc_1_5_10[1] },
+                        { volume: 10, U_rel_percent: inp.pipette_A_U_perc_1_5_10[2] }
+                    ]
+                },
+                "Pip_B": {
+                    calibrationPoints: [
+                        { volume: 1, U_rel_percent: inp.pipette_B_equiv_U_perc_1_5_10[0] },
+                        { volume: 5, U_rel_percent: inp.pipette_B_equiv_U_perc_1_5_10[1] },
+                        { volume: 10, U_rel_percent: inp.pipette_B_equiv_U_perc_1_5_10[2] }
+                    ]
+                },
+                "Pip_Other": {
+                    calibrationPoints: [
+                        { volume: 0.5, U_rel_percent: inp.pipette_other_non_equiv_U_perc[0] },
+                        { volume: 2, U_rel_percent: inp.pipette_other_non_equiv_U_perc[1] }
+                    ]
+                }
+            },
+            glassware: {
+                "Flask_100": { volume: inp.flask_vol_mL, uncertainty: inp.flask_tol_mL }
+            }
+        }
+    };
+
+    const gPipU = findGuaranteedPipetteUncertainty("Pip_A", inp.withdrawal_vol_mL, mockProjectState);
+    const guarRes = calculateGuaranteedExpandedUncertainty(mockSampleId, mockProjectState);
+    if (guarRes.error) return { error: guarRes.error };
+
+    const prepContrib = guarRes.contributions.find(c => c.name.includes('Preparazione'));
+    const calcPrepPerc = prepContrib ? prepContrib.value * 100 : 0;
+
+    const comparison = {};
+    let allTestsPassed = true;
+
+    const passPip = Math.abs(gPipU - exp.guaranteed_pipette_U_perc) < 1e-9;
+    if (!passPip) allTestsPassed = false;
+    comparison['Pipetta Garantita U% (k=2)'] = {
+        calculated: gPipU.toFixed(3),
+        expected: exp.guaranteed_pipette_U_perc.toFixed(3),
+        pass: passPip,
+        difference: gPipU - exp.guaranteed_pipette_U_perc
+    };
+
+    const passPrep = Math.abs(calcPrepPerc - exp.u_prep_rel_perc) < 0.001;
+    if (!passPrep) allTestsPassed = false;
+    comparison['u_Preparazione Garantita (%)'] = {
+        calculated: calcPrepPerc.toFixed(4),
+        expected: exp.u_prep_rel_perc.toFixed(4),
+        pass: passPrep,
+        difference: calcPrepPerc - exp.u_prep_rel_perc
+    };
+
+    const passUrel = Math.abs(guarRes.U_rel_perc - exp.U_rel_perc) < 0.01;
+    if (!passUrel) allTestsPassed = false;
+    comparison['U Garantita (%)'] = {
+        calculated: guarRes.U_rel_perc.toFixed(4),
+        expected: exp.U_rel_perc.toFixed(4),
+        pass: passUrel,
+        difference: guarRes.U_rel_perc - exp.U_rel_perc
+    };
+
+    const passUabs = Math.abs(guarRes.U_abs - exp.U_abs) < 0.01;
+    if (!passUabs) allTestsPassed = false;
+    comparison['U Garantita (Assoluta)'] = {
+        calculated: guarRes.U_abs.toFixed(4),
+        expected: exp.U_abs.toFixed(4),
+        pass: passUabs,
+        difference: guarRes.U_abs - exp.U_abs
+    };
+
+    const calculationSteps = [
+        {
+            step: "Raggruppamento Pipette Equivalenti",
+            formula: "$$\\max(U_{Pip\\_A}, U_{Pip\\_B}) \\text{ su } [1, 5]\\ mL$$",
+            value: `${gPipU.toFixed(3)} %`,
+            notes: "Pip_Other (profilo [0,5; 2] mL) esclusa correttamente dal gruppo"
+        },
+        {
+            step: "Incertezza Preparazione Garantita (u_prep%)",
+            formula: "$$u_{prep} = \\sqrt{(U_{rif}/2)^2 + (U_{pip,max}/2)^2 + (tol/(\\sqrt{3}\\cdot V))^2}$$",
+            value: `${calcPrepPerc.toFixed(4)} %`,
+            notes: "Calcolato da calculateGuaranteedPreparationUncertainty"
+        },
+        {
+            step: "Aggregazione Incertezza Massima Garantita",
+            formula: "$$U_{gar}\\% = 2 \\cdot \\sqrt{CV_{max}^2 + (ICV_{max}/\\sqrt{3})^2 + u_{prep}^2}$$",
+            value: `${guarRes.U_rel_perc.toFixed(4)} % (U_abs = ${guarRes.U_abs.toFixed(4)})`,
+            notes: "k = 2 fisso, v_eff = Infinito (calculateGuaranteedExpandedUncertainty)"
+        }
+    ];
+
+    return {
+        testId: testCase.id,
+        testName: testCase.name,
+        inputs: testCase.inputs,
+        comparison: comparison,
+        allPassed: allTestsPassed,
+        calculationSteps: calculationSteps,
+        passCondition: testCase.passCondition,
+        error: null
+    };
+}
+
 

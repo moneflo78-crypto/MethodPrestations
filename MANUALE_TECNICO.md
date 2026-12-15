@@ -404,7 +404,7 @@ I criteri di accettabilità per il superamento del test sono:
 - **Conformità logica:** I risultati qualitativi o booleani (es. "il test di Shapiro-Wilk indica normalità", "il valore X è un outlier") devono corrispondere esattamente all'atteso.
 - **Verifica Passaggi Intermedi:** Per calcoli complessi (es. Regressione), il sistema verifica non solo il risultato finale ma anche i parametri intermedi (es. pendenza, intercetta) per garantire la correttezza dell'intero algoritmo.
 
-#### Casi di Test Implementati (13 casi: 9 da norme/guide ufficiali + 4 sintetici interni)
+#### Casi di Test Implementati (17 casi: 9 da norme/guide ufficiali + 8 di verifica interna)
 
 ##### Casi da norme e guide ufficiali
 
@@ -440,7 +440,7 @@ I criteri di accettabilità per il superamento del test sono:
     - **Fonte:** EURAMET Calibration Guide No. 18, Appendice G, Esempio G1 (pagg. 57–58, bilancia analitica 200 g / 0,1 mg con $U_{gl}(W) = 0,27\text{ mg} + 7,13 \times 10^{-6}\cdot R$).
     - **Obiettivo:** Verificare il modello gravimetrico SST a bassa concentrazione (`20 mg/L` su 1000 mL, CV 1,0%), dove il contributo della bilancia incide sensibilmente sull'incertezza estesa finale.
 
-##### Casi sintetici di verifica interna
+##### Casi sintetici e verifiche interne a doppio calcolo
 
 10. **Test Sintetico: Incertezza da Fattore di Risposta**
     - **Obiettivo:** Verificare il calcolo dell'incertezza di taratura utilizzando il metodo del Fattore di Risposta (RF). Controlla la selezione del massimo tra il contributo di taratura (criterio accettabilità) e il contributo ICV (controllo taratura).
@@ -453,6 +453,18 @@ I criteri di accettabilità per il superamento del test sono:
 
 13. **Test Sintetico: Incertezza Estesa (Aggregazione completa)**
     - **Obiettivo:** Verificare l'algoritmo finale di aggregazione (Root Sum Square) dei contributi (Ripetibilità, Bias, Taratura) e il calcolo dei gradi di libertà effettivi ($\nu_{eff}$) e del fattore di copertura $k$.
+
+14. **Verifica Interna: Matrix Spike Completo (Matraccio + Aggiunta Solvente + Accuratezza)**
+    - **Obiettivo:** Verificare l'intero flusso di `actionCalculateSpikeUncertainty`: conversione unità (`mg/L → µg/L`), incertezza CRM ($k=2$), prelievi multipli con volume intermedio di pipetta (`3 mL`), passaggio ad aggiunta di solvente ($V_f = V_i + V_a$), controllo di preparazione ($< 0,5\%$) e controllo di accuratezza (rapporto $\le 2$).
+
+15. **Verifica Interna: Catena di Trattamento (Estrazione + Concentrazione)**
+    - **Obiettivo:** Verificare in `actionCalculateTreatmentChain` il calcolo della concentrazione finale e dell'incertezza composta su una sequenza di Estrazione (con 2 aliquote da pipetta) seguita da Concentrazione.
+
+16. **Verifica Interna: Preparazione Soluzione di Taratura (2 Diluizioni)**
+    - **Obiettivo:** Verificare `actionCalculateCalibrationSolutionUncertainty` su due diluizioni consecutive con cambio unità (`mg/L → µg/L`) da standard madre certificato.
+
+17. **Verifica Interna: Incertezza Massima Garantita e Pipette Equivalenti**
+    - **Obiettivo:** Verificare `findGuaranteedPipetteUncertainty` (raggruppamento delle sole pipette equivalenti e scelta conservativa del massimo su volume intermedio) e `calculateGuaranteedExpandedUncertainty` (aggregazione dei criteri massimi di metodo con $k = 2$).
 
 ---
 

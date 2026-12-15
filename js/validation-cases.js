@@ -300,5 +300,115 @@ const VALIDATION_TEST_CASES = [
             U_rel_perc: 12.07 // 2.160 * 5.590
         },
         passCondition: "Il test è superato se v_eff (parte intera) coincide esattamente con l'atteso, lo scarto assoluto su k è < 0.001 e lo scarto assoluto su U% è < 0.01."
+    },
+    {
+        id: 'internal_matrix_spike_complete',
+        name: "Verifica Interna: Matrix Spike Completo (Matraccio + Aggiunta Solvente + Accuratezza)",
+        category: "Preparazione Campioni",
+        sourceType: "synthetic",
+        reference: "Verifica interna a doppio calcolo (actionCalculateSpikeUncertainty: cambio unità mg/L->µg/L, volume intermedio, addSolvent, controlli preparazione/accuratezza)",
+        description: "Verifica il flusso completo del Matrix Spike: conversione automatica mg/L -> µg/L, incertezza del materiale di riferimento (U% con k=2 -> U%/200), passaggio 1 a matraccio con 2 prelievi di cui uno a volume intermedio (3 mL tra 1 e 5 mL, scelta conservativa del massimo), passaggio 2 per aggiunta di solvente (Vf = Vi + Va) e controlli automatici di preparazione (< 0,5%) e accuratezza (rapporto <= 2).",
+        type: 'matrix-spike',
+        inputs: {
+            crm_conc_mg_L: 10.0,
+            crm_U_perc_k2: 1.0,
+            target_unit: 'µg/L',
+            step1_withdrawals_mL: [3, 1],
+            step1_flask_mL: 100,
+            step1_flask_tol_mL: 0.1,
+            step2_withdrawal_mL: 5,
+            step2_added_solvent_mL: 5,
+            nominal_value_ug_L: 200.0,
+            measured_mean_ug_L: 201.5
+        },
+        expectedResults: {
+            final_conc: 200.0,
+            u_comp_rel_perc: 0.6853,
+            preparation_ok: true,
+            accuracy_ok: true
+        },
+        passCondition: "Il test è superato se la concentrazione finale coincide entro 0,001 µg/L, u_comp (%) coincide entro 0,001% rispetto al doppio calcolo indipendente e gli esiti di preparazione (< 0,5%) e accuratezza (rapporto <= 2) corrispondono all'atteso."
+    },
+    {
+        id: 'internal_treatment_extraction_concentration',
+        name: "Verifica Interna: Catena di Trattamento (Estrazione + Concentrazione)",
+        category: "Preparazione Campioni",
+        sourceType: "synthetic",
+        reference: "Verifica interna a doppio calcolo (actionCalculateTreatmentChain: Estrazione con 2 aliquote da pipetta + Concentrazione)",
+        description: "Verifica la propagazione della concentrazione e dell'incertezza in una catena a 2 stadi: Estrazione da matraccio iniziale (500 mL ± 0,25 mL) a volume finale di 10 mL dosato con 2 aliquote di pipetta da 5 mL, seguita da Concentrazione da 100 mL (± 0,1 mL) a 10 mL (± 0,04 mL).",
+        type: 'treatment-extraction-concentration',
+        inputs: {
+            initial_conc: 50.0,
+            initial_U_perc_k2: 1.0,
+            extraction_initial_flask_mL: 500,
+            extraction_initial_tol_mL: 0.25,
+            extraction_aliquots_mL: [5, 5],
+            pipette_U_perc_5mL: 0.4,
+            conc_initial_flask_mL: 100,
+            conc_initial_tol_mL: 0.1,
+            conc_final_flask_mL: 10,
+            conc_final_tol_mL: 0.04
+        },
+        expectedResults: {
+            final_conc: 25000.0,
+            u_comp_rel_perc: 0.5723
+        },
+        passCondition: "Il test è superato se la concentrazione finale coincide entro 0,01 e l'incertezza composta relativa (%) coincide entro 0,001% rispetto al doppio calcolo indipendente."
+    },
+    {
+        id: 'internal_calibration_solution',
+        name: "Verifica Interna: Preparazione Soluzione di Taratura (2 Diluizioni)",
+        category: "Taratura",
+        sourceType: "synthetic",
+        reference: "Verifica interna a doppio calcolo (actionCalculateCalibrationSolutionUncertainty: 2 diluizioni consecutive con cambio unità mg/L->µg/L)",
+        description: "Verifica la preparazione di un punto della curva di taratura (100 µg/L) da uno standard madre certificato (100 mg/L, U = 0,8% con k=2) tramite due diluizioni consecutive (10 mL -> 100 mL e 1 mL -> 100 mL), controllando cambio unità, concentrazione finale e incertezza composta.",
+        type: 'calibration-solution',
+        inputs: {
+            stock_conc_mg_L: 100.0,
+            stock_U_perc_k2: 0.8,
+            target_unit: 'µg/L',
+            step1_vol_mL: 10,
+            step1_pipette_U_perc: 0.2,
+            step1_flask_mL: 100,
+            step2_vol_mL: 1,
+            step2_pipette_U_perc: 1.0,
+            step2_flask_mL: 100,
+            flask_tol_mL: 0.1
+        },
+        expectedResults: {
+            final_conc: 100.0,
+            u_comp_rel_perc: 0.6532,
+            u_comp_abs: 0.6532
+        },
+        passCondition: "Il test è superato se la concentrazione finale coincide entro 0,001 µg/L e le incertezze (u_comp % e assoluta) coincidono entro 0,001 rispetto al doppio calcolo indipendente."
+    },
+    {
+        id: 'internal_guaranteed_uncertainty',
+        name: "Verifica Interna: Incertezza Massima Garantita e Pipette Equivalenti",
+        category: "Incertezza Estesa",
+        sourceType: "synthetic",
+        reference: "Verifica interna a doppio calcolo (findGuaranteedPipetteUncertainty + calculateGuaranteedExpandedUncertainty)",
+        description: "Verifica il raggruppamento delle pipette equivalenti (stessi punti di taratura [1, 5, 10] mL, ignorando una terza pipetta non equivalente da 5%), la scelta conservativa del massimo del gruppo su volume intermedio (3 mL -> 1,6%) e l'aggregazione finale con i criteri massimi del metodo (CV% max = 3%, ICV max = 5% rettangolare, materiale di riferimento U% = 1% con k=2, matraccio 100 mL ± 0,1 mL, k = 2).",
+        type: 'guaranteed-uncertainty',
+        inputs: {
+            method_cv_max_perc: 3.0,
+            method_icv_max_perc: 5.0,
+            method_rif_U_perc_k2: 1.0,
+            withdrawal_vol_mL: 3,
+            pipette_A_U_perc_1_5_10: [1.0, 0.4, 0.2],
+            pipette_B_equiv_U_perc_1_5_10: [1.6, 0.6, 0.3],
+            pipette_other_non_equiv_U_perc: [5.0, 4.0],
+            flask_vol_mL: 100,
+            flask_tol_mL: 0.1,
+            expected_value: 100.0
+        },
+        expectedResults: {
+            guaranteed_pipette_U_perc: 1.6,
+            u_prep_rel_perc: 0.9452,
+            U_rel_perc: 8.5385,
+            U_abs: 8.5385
+        },
+        passCondition: "Il test è superato se la pipetta garantita coincide esattamente con 1,6% (ignorando la pipetta non equivalente), u_prep (%) coincide entro 0,001% e U garantita (% e assoluta) coincide entro 0,01 rispetto al doppio calcolo indipendente."
     }
 ];
+

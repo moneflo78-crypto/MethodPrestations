@@ -118,7 +118,7 @@ def run_checks() -> int:
                 if not ok:
                     print(f"           Dettaglio errore/confronto: {json.dumps(res, ensure_ascii=False)}")
 
-            assert total >= 13, f"Attesi almeno 13 test di validazione, trovati {total}."
+            assert total >= 17, f"Attesi almeno 17 test di validazione, trovati {total}."
             assert suite_results["allPassed"] and failed == 0, (
                 f"Validazione fallita: {failed} test su {total} non superati."
             )
@@ -128,10 +128,14 @@ def run_checks() -> int:
                 "nist_grubbs_outlier",
                 "gum_h1_6_welch_satterthwaite",
                 "euramet_cg18_g1_sst",
+                "internal_matrix_spike_complete",
+                "internal_treatment_extraction_concentration",
+                "internal_calibration_solution",
+                "internal_guaranteed_uncertainty",
             }
             actual_ids = {res.get("testId") for res in suite_results["results"]}
             missing_ids = expected_ids - actual_ids
-            assert not missing_ids, f"Mancano i nuovi test normativi: {sorted(missing_ids)}"
+            assert not missing_ids, f"Mancano i nuovi test attesi: {sorted(missing_ids)}"
 
             banner_text = page.locator("#validation-suite-results-container").inner_text()
             assert f"CONFORME ({passed}/{total} superati)" in banner_text, (
