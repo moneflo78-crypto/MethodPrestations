@@ -404,37 +404,54 @@ I criteri di accettabilità per il superamento del test sono:
 - **Conformità logica:** I risultati qualitativi o booleani (es. "il test di Shapiro-Wilk indica normalità", "il valore X è un outlier") devono corrispondere esattamente all'atteso.
 - **Verifica Passaggi Intermedi:** Per calcoli complessi (es. Regressione), il sistema verifica non solo il risultato finale ma anche i parametri intermedi (es. pendenza, intercetta) per garantire la correttezza dell'intero algoritmo.
 
-#### Casi di Test Implementati
+#### Casi di Test Implementati (13 casi: 9 da norme/guide ufficiali + 4 sintetici interni)
 
-1.  **Eurachem Guide (2nd ed. 2014) - Esempio A1: Retta di Taratura**
-    - **Obiettivo:** Verificare il calcolo dei parametri della regressione lineare (pendenza $b$, intercetta $a$, deviazione standard residua $s_{yx}$) e dell'incertezza standard ($u(x)$) associata a un campione incognito.
-    - **Dati:** Serie di calibrazione a 6 punti (0-100 mg/L) e un campione incognito.
+##### Casi da norme e guide ufficiali
 
-2.  **Unichim 179/1 (Ed. 2011) - Esempio 1: Statistiche Descrittive**
-    - **Obiettivo:** Verificare il calcolo di Media, Deviazione Standard e Limite di Ripetibilità ($r$).
+1.  **Eurachem/CITAC CG 4 (QUAM 2012, 3ª ed.) - Esempio A5: Retta di Taratura (Cadmio AAS)**
+    - **Fonte:** Eurachem/CITAC Guide CG 4 (*Quantifying Uncertainty in Analytical Measurement*, 3rd ed. 2012), Esempio A5, pagg. 72–80 e Tabella A5.3.
+    - **Obiettivo:** Verificare il calcolo dei parametri della regressione lineare (pendenza $b$, intercetta $a$, deviazione standard residua $s_{yx}$) e dell'incertezza standard $u(c_0)$ associata a un campione incognito analizzato in duplicato ($p = 2$).
+    - **Dati:** 15 punti di calibrazione (5 livelli da 0,1 a 0,9 mg/L in triplicato) e campione a $c_0 = 0,26\text{ mg/L}$ ($u(c_0) = 0,018\text{ mg/L}$).
 
-3.  **Unichim 179/1 (Ed. 2011) - Esempio 1: Test di Normalità Shapiro-Wilk**
+2.  **Unichim 179/1 (Ed. 2011) - Esempio 1: Test di Normalità Shapiro-Wilk**
     - **Obiettivo:** Verificare il calcolo della statistica $W$ e del parametro normalizzato $kp$.
 
-4.  **Unichim 179/1 (Ed. 2011) - Esempio 1: Test di Grubbs**
-    - **Obiettivo:** Verificare l'identificazione di un singolo outlier in una distribuzione normale.
-
-5.  **Unichim 179/1 (Ed. 2011) - Esempio 1: Test di Dixon**
-    - **Obiettivo:** Verificare l'identificazione di outlier in piccoli campioni ($n \le 25$) utilizzando il rapporto tra intervalli (Q-test).
-
-6.  **Unichim 179/1 (Ed. 2011) - Esempio 1: Test di Huber**
+3.  **Unichim 179/1 (Ed. 2011) - Esempio 1: Test di Huber**
     - **Obiettivo:** Verificare il calcolo di statistiche robuste (Mediana, MAD) e l'identificazione di outlier in distribuzioni non normali.
 
-7.  **Test Sintetico: Incertezza da Fattore di Risposta**
+4.  **Unichim 179/1 (Ed. 2011) - Esempio 1: Test di Grubbs (caso senza outlier)**
+    - **Obiettivo:** Verificare il calcolo della statistica $G$ e confermare che il valore minimo (`0,63`) non supera la soglia critica.
+
+5.  **NIST/SEMATECH Handbook - Sez. 1.3.5.17.1: Test di Grubbs (Outlier Confermato)**
+    - **Fonte:** NIST/SEMATECH e-Handbook of Statistical Methods, Sez. 1.3.5.17.1 (dati Tietjen & Moore sugli isotopi di uranio, $n = 8$).
+    - **Obiettivo:** Verificare il calcolo della statistica $G = 2,4687$ e l'effettiva segnalazione del dato anomalo (`245,57`) come outlier rispetto al valore critico a due code ($2,126$ ad $\alpha = 0,05$).
+
+6.  **Unichim 179/1 (Ed. 2011) - Esempio 1: Test di Dixon**
+    - **Obiettivo:** Verificare l'identificazione di outlier in piccoli campioni ($n \le 25$) utilizzando il rapporto tra intervalli (Q-test).
+
+7.  **Unichim 179/1 (Ed. 2011) - Esempio 1: Statistiche Descrittive**
+    - **Obiettivo:** Verificare il calcolo di Media, Deviazione Standard e Limite di Ripetibilità ($r$).
+
+8.  **JCGM 100:2008 (GUM) - Allegato H.1.6: Welch-Satterthwaite (Blocchetto Pianparallelo)**
+    - **Fonte:** JCGM 100:2008 (GUM), Allegato H.1 (Tabella H.1 e par. H.1.6) e Allegato G (Tabella G.2, $p = 95\%$).
+    - **Obiettivo:** Verificare la funzione condivisa `calculateWelchSatterthwaite` sui 4 contributi pubblicati nella GUM H.1.6, controllando $u_c$, il troncamento conservativo $\nu_{eff} = 16$ e il fattore di copertura $k = 2,120$ al 95%.
+
+9.  **EURAMET cg-18 (v.01) - Appendice G, Esempio G1: Bilancia Analitica in Analisi SST**
+    - **Fonte:** EURAMET Calibration Guide No. 18, Appendice G, Esempio G1 (pagg. 57–58, bilancia analitica 200 g / 0,1 mg con $U_{gl}(W) = 0,27\text{ mg} + 7,13 \times 10^{-6}\cdot R$).
+    - **Obiettivo:** Verificare il modello gravimetrico SST a bassa concentrazione (`20 mg/L` su 1000 mL, CV 1,0%), dove il contributo della bilancia incide sensibilmente sull'incertezza estesa finale.
+
+##### Casi sintetici di verifica interna
+
+10. **Test Sintetico: Incertezza da Fattore di Risposta**
     - **Obiettivo:** Verificare il calcolo dell'incertezza di taratura utilizzando il metodo del Fattore di Risposta (RF). Controlla la selezione del massimo tra il contributo di taratura (criterio accettabilità) e il contributo ICV (controllo taratura).
 
-8.  **Test Sintetico: Incertezza SST (Solidi Sospesi Totali)**
-    - **Obiettivo:** Verificare la logica specifica per l'analisi SST, che include il retro-calcolo del peso netto dalla concentrazione, l'applicazione dei coefficienti di bilancia ($\alpha, \beta$) e la combinazione con incertezza di volume e ripetibilità.
+11. **Test Sintetico: Incertezza SST (Solidi Sospesi Totali — alta concentrazione)**
+    - **Obiettivo:** Verificare la logica specifica per l'analisi SST su un campione ad alta concentrazione (`500 mg/L`), incluso il retro-calcolo del peso netto, i coefficienti di bilancia ($\alpha, \beta$) e la combinazione con incertezza di volume e ripetibilità.
 
-9.  **Test Sintetico: Catena di Trattamento (Diluizione)**
+12. **Test Sintetico: Catena di Trattamento (Diluizione)**
     - **Obiettivo:** Verificare la propagazione dell'incertezza attraverso una catena di trattamento (es. diluizione: Pipetta + Matraccio). Controlla il calcolo dell'incertezza relativa composta ($u_{rel} = \sqrt{u_{pip}^2 + u_{flask}^2}$).
 
-10. **Test Sintetico: Incertezza Estesa (Aggregazione)**
+13. **Test Sintetico: Incertezza Estesa (Aggregazione completa)**
     - **Obiettivo:** Verificare l'algoritmo finale di aggregazione (Root Sum Square) dei contributi (Ripetibilità, Bias, Taratura) e il calcolo dei gradi di libertà effettivi ($\nu_{eff}$) e del fattore di copertura $k$.
 
 ---

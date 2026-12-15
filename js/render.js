@@ -342,12 +342,9 @@ function renderValidationUI() {
             if (results.inputs) {
                 let formattedInputs = '';
                 for (const [key, value] of Object.entries(results.inputs)) {
-                    let displayValue = value;
-                    if (Array.isArray(value)) {
-                        displayValue = `[${value.join(', ')}]`;
-                    } else if (typeof value === 'object' && value !== null) {
-                        displayValue = JSON.stringify(value);
-                    }
+                    const displayValue = typeof formatValidationInputValue === 'function'
+                        ? formatValidationInputValue(value)
+                        : (Array.isArray(value) ? `[${value.join(', ')}]` : (typeof value === 'object' && value !== null ? JSON.stringify(value) : value));
                     formattedInputs += `<div class="flex justify-between py-1 border-b border-gray-100 last:border-0"><span class="font-medium text-gray-600">${key}:</span> <span class="font-mono text-gray-800 break-all ml-4 text-right">${displayValue}</span></div>`;
                 }
 
