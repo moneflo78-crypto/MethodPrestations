@@ -1535,8 +1535,8 @@ async function runCalculationTests() {
         const volume = 0.7; // A volume between calibration points 0.5 and 1.0
         const expected_U_perc = 2.1; // Max of U% for 0.5 (0.57) and 1.0 (2.1)
 
-        // This is the CORRECT value that should be calculated by the fixed function
-        const expected_correct_u_rel_perc = (expected_U_perc / 100) / (2 * Math.sqrt(3)) * 100;
+        // U% (k=2) -> u_rel% = U% / 2
+        const expected_correct_u_rel_perc = expected_U_perc / 2;
 
         const result = _get_pipette_uncertainty_contribution(pipetteId, volume, appState.libraries);
 

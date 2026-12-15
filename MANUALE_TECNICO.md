@@ -128,7 +128,7 @@ Generalmente $k_{cert}=2$.
 
 #### 4.2 Contributo da Diluizione ($C_1 V_1 = C_2 V_2$)
 Coinvolge l'incertezza del prelievo ($V_1$, pipetta) e del volume finale ($V_2$, matraccio).
-- **Vetreria (Matracci):** Distribuzione triangolare ($\sqrt{3}$).
+- **Vetreria (Matracci):** Distribuzione rettangolare ($\sqrt{3}$).
   $$ u(V) = \frac{\text{Tolleranza}}{\sqrt{3}} \quad \Rightarrow \quad u_{rel}(V) = \frac{u(V)}{V_{nominale}} $$
 - **Pipette:** L'incertezza è calcolata interpolando o selezionando il valore massimo tra i punti di taratura della pipetta utilizzata per il volume specifico.
   $$ u_{rel}(Pipetta) = \frac{u(V_{prelevato})}{V_{prelevato}} $$
