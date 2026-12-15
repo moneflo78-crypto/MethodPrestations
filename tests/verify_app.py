@@ -118,15 +118,34 @@ def run_checks() -> int:
                 if not ok:
                     print(f"           Dettaglio errore/confronto: {json.dumps(res, ensure_ascii=False)}")
 
-            assert total >= 10, f"Attesi almeno 10 test di validazione, trovati {total}."
+            assert total >= 13, f"Attesi almeno 13 test di validazione, trovati {total}."
             assert suite_results["allPassed"] and failed == 0, (
                 f"Validazione fallita: {failed} test su {total} non superati."
             )
+
+            expected_ids = {
+                "eurachem_quam_2012_a5",
+                "nist_grubbs_outlier",
+                "gum_h1_6_welch_satterthwaite",
+                "euramet_cg18_g1_sst",
+            }
+            actual_ids = {res.get("testId") for res in suite_results["results"]}
+            missing_ids = expected_ids - actual_ids
+            assert not missing_ids, f"Mancano i nuovi test normativi: {sorted(missing_ids)}"
 
             banner_text = page.locator("#validation-suite-results-container").inner_text()
             assert f"CONFORME ({passed}/{total} superati)" in banner_text, (
                 "Banner CONFORME non visualizzato correttamente nella scheda Validazione."
             )
+
+            # Verifica visualizzazione pulita del singolo test GUM H.1.6 (nessun [object Object])
+            page.select_option("#validation-test-select", "gum_h1_6_welch_satterthwaite")
+            page.click("#run-validation-btn")
+            single_text = page.locator("#validation-results-container").inner_text()
+            assert "[object Object]" not in single_text, (
+                "Trovato '[object Object]' nella visualizzazione degli input del test GUM H.1.6."
+            )
+            assert "SUPERATO" in single_text, "Il test singolo GUM H.1.6 deve risultare SUPERATO."
 
             still_hidden = page.locator("#autosave-status-text").evaluate(
                 "el => el.classList.contains('hidden')"

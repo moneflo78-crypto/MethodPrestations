@@ -359,3 +359,33 @@ function getStudentTValue(dof) {
     }
     return STUDENT_T_95_TWO_TAILED[effectiveDof] || STUDENT_T_95_TWO_TAILED.infinity; // Fallback per sicurezza
 }
+
+/**
+ * Calcola l'incertezza tipo composta (u_c), i gradi di libertà effettivi (v_eff)
+ * tramite la formula di Welch-Satterthwaite (JCGM 100:2008 / GUM G.4.1),
+ * il fattore di copertura k (t di Student al 95%, GUM Tabella G.2) e l'incertezza estesa U.
+ * @param {Array<{name?: string, value: number, dof: number}>} contributions - Lista dei contributi di incertezza e relativi gradi di libertà.
+ * @returns {{ u_c: number, v_eff: number, v_eff_truncated: number, k: number, U: number }}
+ */
+function calculateWelchSatterthwaite(contributions) {
+    const u_c = Math.sqrt(contributions.reduce((sum, c) => sum + (c.value * c.value), 0));
+    const numerator = Math.pow(u_c, 4);
+    const denominator = contributions.reduce((sum, c) => {
+        if (c.dof === Infinity || c.dof === 0 || !isFinite(c.dof)) return sum;
+        return sum + (Math.pow(c.value, 4) / c.dof);
+    }, 0);
+
+    const v_eff = (denominator > 0) ? (numerator / denominator) : Infinity;
+    const v_eff_truncated = isFinite(v_eff) ? Math.floor(v_eff) : Infinity;
+    const k = getStudentTValue(v_eff);
+    const U = k * u_c;
+
+    return {
+        u_c,
+        v_eff,
+        v_eff_truncated,
+        k,
+        U
+    };
+}
+

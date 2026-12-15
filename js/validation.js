@@ -18,7 +18,8 @@ function getValidationExecutor(type) {
         'response-factor': executeResponseFactorValidation,
         'sst-analysis': executeSSTValidation,
         'treatment-dilution': executeTreatmentValidation,
-        'expanded-uncertainty': executeExtendedUncertaintyValidation
+        'expanded-uncertainty': executeExtendedUncertaintyValidation,
+        'welch-satterthwaite': executeWelchSatterthwaiteValidation
     };
     return executors[type] || null;
 }
@@ -101,19 +102,31 @@ function getValidationSourceLabel(sourceType) {
     return sourceType === 'normative' ? 'Norma / Guida pubblicata' : 'Test sintetico interno';
 }
 
+function formatValidationInputValue(value) {
+    if (Array.isArray(value)) {
+        if (value.length > 0 && typeof value[0] === 'object' && value[0] !== null) {
+            return value.map(item => {
+                if ('name' in item && 'value' in item && 'dof' in item) {
+                    const dofStr = (item.dof === Infinity) ? 'Infinito' : item.dof;
+                    return `${item.name}: ${item.value} (v=${dofStr})`;
+                }
+                return JSON.stringify(item);
+            }).join('; ');
+        }
+        return `[${value.join(', ')}]`;
+    }
+    if (typeof value === 'object' && value !== null) {
+        return JSON.stringify(value);
+    }
+    if (value === Infinity) {
+        return 'Infinito';
+    }
+    return String(value);
+}
+
 function formatValidationInputsText(inputs) {
     if (!inputs || typeof inputs !== 'object') return [];
-    return Object.entries(inputs).map(([key, value]) => {
-        let valStr = value;
-        if (Array.isArray(value)) {
-            valStr = `[${value.join(', ')}]`;
-        } else if (typeof value === 'object' && value !== null) {
-            valStr = JSON.stringify(value);
-        } else if (value === Infinity) {
-            valStr = 'Infinito';
-        }
-        return `${key}: ${valStr}`;
-    });
+    return Object.entries(inputs).map(([key, value]) => `${key}: ${formatValidationInputValue(value)}`);
 }
 
 function sanitizePdfText(text) {
@@ -1472,3 +1485,113 @@ function executeExtendedUncertaintyValidation(testCase) {
         error: null
     };
 }
+
+function executeWelchSatterthwaiteValidation(testCase) {
+    const { components, unit = '' } = testCase.inputs;
+    const { expectedResults } = testCase;
+
+    if (!Array.isArray(components) || components.length === 0) {
+        return { error: "Nessun componente di incertezza fornito per Welch-Satterthwaite." };
+    }
+
+    // Chiama direttamente la funzione condivisa di produzione
+    const ws = calculateWelchSatterthwaite(components);
+    const unitSuffix = unit ? ` ${unit}` : '';
+
+    const comparison = {};
+    let allTestsPassed = true;
+
+    // 1. Incertezza tipo composta u_c
+    const exp_uc = expectedResults.u_c;
+    const pass_uc = Math.abs(ws.u_c - exp_uc) < 0.05;
+    if (!pass_uc) allTestsPassed = false;
+    comparison[`Incertezza Composta (u_c${unit ? ', ' + unit : ''})`] = {
+        calculated: ws.u_c.toFixed(2),
+        expected: exp_uc.toFixed(2),
+        pass: pass_uc,
+        difference: ws.u_c - exp_uc
+    };
+
+    // 2. Gradi di libertà effettivi (troncati per difetto secondo GUM G.4.2)
+    const calc_veff_trunc = ws.v_eff_truncated;
+    const exp_veff = expectedResults.v_eff;
+    const pass_veff = calc_veff_trunc === exp_veff;
+    if (!pass_veff) allTestsPassed = false;
+    comparison['Gradi di Libertà Effettivi (v_eff)'] = {
+        calculated: calc_veff_trunc.toString(),
+        expected: exp_veff.toString(),
+        pass: pass_veff,
+        difference: calc_veff_trunc - exp_veff
+    };
+
+    // 3. Fattore di copertura k al 95% (GUM Tabella G.2)
+    const exp_k = expectedResults.k;
+    const pass_k = Math.abs(ws.k - exp_k) < 0.001;
+    if (!pass_k) allTestsPassed = false;
+    comparison['Fattore di Copertura k (95%)'] = {
+        calculated: ws.k.toFixed(3),
+        expected: exp_k.toFixed(3),
+        pass: pass_k,
+        difference: ws.k - exp_k
+    };
+
+    // 4. Incertezza estesa U (95%)
+    const exp_U = expectedResults.U_95;
+    const pass_U = Math.abs(ws.U - exp_U) < 0.05;
+    if (!pass_U) allTestsPassed = false;
+    comparison[`Incertezza Estesa U_95 (${unit || 'unità'})`] = {
+        calculated: ws.U.toFixed(2),
+        expected: exp_U.toFixed(2),
+        pass: pass_U,
+        difference: ws.U - exp_U
+    };
+
+    const componentsSummary = components
+        .map(c => `${c.name}: ${c.value}${unitSuffix} (v=${c.dof === Infinity ? 'Infinito' : c.dof})`)
+        .join('<br>');
+
+    const calculationSteps = [
+        {
+            step: "Contributi di Incertezza (u_i, v_i)",
+            formula: "-",
+            value: componentsSummary,
+            notes: "Valori pubblicati in JCGM 100:2008 (GUM) Tabella H.1 / par. H.1.6"
+        },
+        {
+            step: "Incertezza Tipo Composta (u_c)",
+            formula: "$$u_c = \\sqrt{\\sum u_i^2}$$",
+            value: `${ws.u_c.toFixed(3)}${unitSuffix}`,
+            notes: "Nella GUM H.1.6 viene arrotondata a 32 nm"
+        },
+        {
+            step: "Gradi di Libertà Effettivi (Welch-Satterthwaite)",
+            formula: "$$\\nu_{eff} = \\frac{u_c^4}{\\sum \\frac{u_i^4}{\\nu_i}}$$",
+            value: `${ws.v_eff.toFixed(2)} -> troncato a ${calc_veff_trunc}`,
+            notes: "Troncamento conservativo per difetto secondo GUM G.4.2 (coincide con v_eff = 16 in GUM H.1.6)"
+        },
+        {
+            step: "Fattore di Copertura k (95%)",
+            formula: "$$t_{95\\%}(\\nu_{eff})$$",
+            value: ws.k.toFixed(3),
+            notes: "Da Tabella G.2 della GUM per v = 16 (p = 95%)"
+        },
+        {
+            step: "Incertezza Estesa U_95",
+            formula: "$$U_{95} = k \\cdot u_c$$",
+            value: `${ws.U.toFixed(2)}${unitSuffix}`,
+            notes: "Calcolato tramite calculateWelchSatterthwaite"
+        }
+    ];
+
+    return {
+        testId: testCase.id,
+        testName: testCase.name,
+        inputs: testCase.inputs,
+        comparison: comparison,
+        allPassed: allTestsPassed,
+        calculationSteps: calculationSteps,
+        passCondition: testCase.passCondition,
+        error: null
+    };
+}
+

@@ -6,38 +6,35 @@
 // --- VALIDATION TEST CASES ---
 const VALIDATION_TEST_CASES = [
     {
-        id: 'eurachem_example_a1',
-        name: "Eurachem Guide - Esempio A1: Retta di Taratura",
+        id: 'eurachem_quam_2012_a5',
+        name: "Eurachem/CITAC CG 4 (QUAM 2012) - Esempio A5: Retta di Taratura (Cadmio AAS)",
         category: "Taratura",
         sourceType: "normative",
-        reference: "Eurachem Guide 'The Fitness for Purpose of Analytical Methods' (2nd ed. 2014), Esempio A1, pag. 104",
-        description: "Questo test replica l'esempio A1 della guida Eurachem 'The Fitness for Purpose of Analytical Methods' (2nd ed. 2014), pag. 104. Verifica il calcolo della retta dei minimi quadrati e dell'incertezza di taratura utilizzando le funzioni reali del programma (calculateRegressionLine e calculateUncertaintyForSample).",
+        reference: "Eurachem/CITAC Guide CG 4 'Quantifying Uncertainty in Analytical Measurement' (3rd ed. 2012), Esempio A5, pagg. 72-80 e Tabella A5.3",
+        description: "Replica l'esempio A5 della guida ufficiale Eurachem/CITAC CG 4 (QUAM 2012, determinazione del Cadmio rilasciato da ceramica via AAS): 15 punti di taratura (5 livelli da 0,1 a 0,9 mg/L in triplicato) e campione analizzato in duplicato (p = 2, assorbanza media 0,07136). Verifica pendenza, intercetta, deviazione standard residua, concentrazione c0 e incertezza u(c0) tramite le funzioni reali calculateRegressionLine e calculateUncertaintyForSample.",
         type: 'regression',
         inputs: {
-            cal_x: [0, 20, 40, 60, 80, 100], // mg/l
-            cal_y: [2.1, 19.3, 43.2, 58.3, 82.0, 103.2], // mV
-            sample_y_k: 45.0, // mV
-            sample_p: 3
+            cal_x: [0.1, 0.1, 0.1, 0.3, 0.3, 0.3, 0.5, 0.5, 0.5, 0.7, 0.7, 0.7, 0.9, 0.9, 0.9], // mg/L
+            cal_y: [0.028, 0.029, 0.029, 0.084, 0.083, 0.081, 0.135, 0.131, 0.133, 0.180, 0.181, 0.183, 0.215, 0.230, 0.216], // Assorbanza
+            sample_y_k: 0.07136, // Assorbanza media del campione (c0 = 0,26 mg/L)
+            sample_p: 2
         },
         roundingRules: {
-            // Specifica le cifre significative / decimali per il confronto con i valori attesi
-            slope_b: 6, // 6 cifre significative
-            intercept_a: 3, // 3 decimali
-            s_yx: 4, // 4 cifre significative
-            x_k: 2, // 2 decimali
-            ux: 2 // 2 decimali
+            // Specifica le cifre significative / decimali per il confronto con i valori pubblicati in QUAM 2012 Esempio A5
+            slope_b: 3, // 3 cifre significative (0.241)
+            intercept_a: 4, // 4 decimali (0.0087)
+            s_yx: 4, // 4 cifre significative (0.005486)
+            x_k: 2, // 2 decimali (0.26 mg/L)
+            ux: 3 // 3 decimali (0.018 mg/L, Tabella A5.3)
         },
         expectedResults: {
-            // Valori attesi dopo aver applicato le regole di arrotondamento.
-            // NOTA: I valori sono stati aggiornati per riflettere il calcolo OLS corretto sui dati di input forniti,
-            // che differiscono leggermente dall'esempio originale Eurachem A1 ma verificano la correttezza dell'algoritmo.
-            slope_b: 1.01243,
-            intercept_a: 0.729,
-            s_yx: 2.25,
-            x_k: 43.73,
-            ux: 1.58
+            slope_b: 0.241,
+            intercept_a: 0.0087,
+            s_yx: 0.005486,
+            x_k: 0.26,
+            ux: 0.018
         },
-        passCondition: "Il test è superato se tutti i parametri calcolati dal motore di regressione, arrotondati alle cifre di riferimento della guida, coincidono esattamente con i valori attesi."
+        passCondition: "Il test è superato se tutti i parametri calcolati dal motore di regressione, arrotondati alle cifre di riferimento di Eurachem QUAM 2012 Esempio A5, coincidono esattamente con i valori pubblicati nella guida."
     },
     {
         id: 'unichim_179_1_esempio_1',
@@ -105,6 +102,27 @@ const VALIDATION_TEST_CASES = [
         passCondition: "Il test è superato se Media, Deviazione Standard e G calcolato hanno una differenza relativa <= 1%, G critico coincide esattamente e l'esito (È Outlier) corrisponde all'atteso."
     },
     {
+        id: 'nist_grubbs_outlier',
+        name: "NIST/SEMATECH Handbook - Sez. 1.3.5.17.1: Test di Grubbs (Outlier Confermato)",
+        category: "Normalità e Outlier",
+        sourceType: "normative",
+        reference: "NIST/SEMATECH e-Handbook of Statistical Methods, Sez. 1.3.5.17.1 (dati Tietjen & Moore, isotopi di uranio, n=8)",
+        description: "Replica l'esempio ufficiale NIST/SEMATECH con un dato anomalo reale (245,57). Verifica che la funzione reale calculateGrubbsTestDetails calcoli correttamente la statistica G = 2,4687 (pubblicata dal NIST) e identifichi il dato come outlier confermato. Nota: il manuale NIST adotta il valore critico a una coda (2,032 ad alpha=0,05), mentre il programma usa la tabella a due code (2,126, Unichim 179/1 / ISO 5725-2); in entrambi i casi il dato 245,57 supera nettamente la soglia.",
+        type: 'grubbs',
+        inputs: {
+            data: [199.31, 199.53, 200.19, 200.82, 201.92, 201.95, 202.18, 245.57],
+            suspect_value: 245.57
+        },
+        expectedResults: {
+            mean: 206.434,
+            std_dev: 15.8526,
+            G_calculated: 2.4687,
+            G_critical: 2.126,
+            is_outlier: true
+        },
+        passCondition: "Il test è superato se Media, Deviazione Standard e G calcolato hanno una differenza relativa <= 1% rispetto ai valori NIST, G critico coincide esattamente con la tabella a due code (2,126) e il valore 245,57 viene confermato come outlier."
+    },
+    {
         id: 'unichim_179_1_dixon_test',
         name: "Unichim 179/1 - Esempio 1: Test di Dixon per dati anomali",
         category: "Normalità e Outlier",
@@ -140,6 +158,56 @@ const VALIDATION_TEST_CASES = [
             repeatability_limit: 0.093
         },
         passCondition: "Il test è superato se Media, Deviazione Standard e Limite di Ripetibilità (r) hanno una differenza relativa <= 1% rispetto ai valori di letteratura."
+    },
+    {
+        id: 'gum_h1_6_welch_satterthwaite',
+        name: "JCGM 100:2008 (GUM) - Allegato H.1.6: Welch-Satterthwaite (Blocchetto Pianparallelo)",
+        category: "Incertezza Estesa",
+        sourceType: "normative",
+        reference: "JCGM 100:2008 (GUM), Allegato H.1 (Tabella H.1 e par. H.1.6) e Allegato G (Tabella G.2, p=95%)",
+        description: "Replica il calcolo di aggregazione e dei gradi di libertà effettivi (formula di Welch-Satterthwaite) dell'esempio di calibrazione del blocchetto pianparallelo pubblicato in JCGM 100:2008 (GUM, Allegato H.1.6) utilizzando direttamente la funzione condivisa calculateWelchSatterthwaite. Verifica u_c (31,67 nm, arrotondato a 32 nm nella GUM), v_eff troncato per difetto a 16 (come pubblicato in GUM H.1.6) e il fattore di copertura k al 95% dalla Tabella G.2 della GUM (2,120; la GUM H.1.6 illustra poi p=99%, mentre l'app opera al 95%).",
+        type: 'welch-satterthwaite',
+        inputs: {
+            components: [
+                { name: "u(l_s) - Taratura blocchetto campione", value: 25.0, dof: 18 },
+                { name: "u(d) - Differenza di lunghezza", value: 9.7, dof: 25.6 },
+                { name: "c_da*u(da) - Diff. coeff. dilatazione", value: 2.9, dof: 50 },
+                { name: "c_dt*u(dt) - Differenza di temperatura", value: 16.6, dof: 2 }
+            ],
+            unit: "nm"
+        },
+        expectedResults: {
+            u_c: 31.67,
+            v_eff: 16,
+            k: 2.120,
+            U_95: 67.14
+        },
+        passCondition: "Il test è superato se v_eff troncato per difetto coincide esattamente con 16 (GUM H.1.6), lo scarto assoluto su k (95%, Tabella G.2) è < 0,001 e gli scarti assoluti su u_c e U_95 sono < 0,05 nm."
+    },
+    {
+        id: 'euramet_cg18_g1_sst',
+        name: "EURAMET cg-18 - Esempio G1: Bilancia Analitica in Analisi SST",
+        category: "Incertezza Estesa",
+        sourceType: "normative",
+        reference: "EURAMET Calibration Guide No. 18 (v.01), Appendice G, Esempio G1 (pagg. 57-58) — Bilancia analitica 200 g / 0,1 mg applicata al modello SST",
+        description: "Verifica il modello gravimetrico SST tramite la funzione reale calculateExpandedUncertainty utilizzando i parametri ufficiali della bilancia analitica da 200 g (d = 0,1 mg) pubblicati in EURAMET cg-18 Esempio G1: U_gl(W) = 0,27 mg + 7,13×10^-6·R (alpha = 0,00027 g, beta = 7,13e-6). Applicati a un campione SST realistico a bassa concentrazione (20 mg/L su 1000 mL, CV = 1,0%), il contributo della bilancia (u_Wnet = 0,955%) incide in modo significativo sull'incertezza estesa finale (2,77%).",
+        type: 'sst-analysis',
+        inputs: {
+            stats_mean: 20, // mg/L (R = 0,02 g = 20 mg su 1000 mL)
+            stats_cv_percent: 1.0, // %
+            glassware_vol: 1000, // mL
+            glassware_unc: 0.6, // mL
+            balance_alpha: 0.00027, // g (0,27 mg da EURAMET cg-18 Esempio G1)
+            balance_beta: 7.13e-6 // adimensionale (da EURAMET cg-18 Esempio G1)
+        },
+        expectedResults: {
+            u_V_rel: 0.00034641,
+            u_Wnet_rel: 0.00955098,
+            u_c_rel: 0.01383,
+            U_rel_perc: 2.7665,
+            U_abs: 0.5533
+        },
+        passCondition: "Il test è superato se gli scarti assoluti sono < 1e-7 per i contributi relativi (u_Volume, u_PesoNetto) e < 0,01 per le incertezze estese (U% e U assoluta)."
     },
     {
         id: 'synthetic_response_factor',

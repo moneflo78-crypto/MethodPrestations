@@ -1933,21 +1933,14 @@ function calculateExpandedUncertainty(sampleId, projectState) {
             return { error: "Nessun contributo di incertezza trovato." };
         }
 
-        // Calcolo incertezza combinata
-        const u_c_rel = Math.sqrt(contributions.reduce((sum, c) => sum + (c.value * c.value), 0));
-
-        // Calcolo Gradi di Libertà Effettivi (Welch-Satterthwaite)
-        const numerator = Math.pow(u_c_rel, 4);
-        const denominator = contributions.reduce((sum, c) => {
-            if (c.dof === Infinity || c.dof === 0) return sum;
-            return sum + (Math.pow(c.value, 4) / c.dof);
-        }, 0);
-
-        const v_eff = (denominator > 0) ? (numerator / denominator) : Infinity;
+        // Calcolo incertezza combinata, gradi di libertà effettivi (Welch-Satterthwaite) e fattore k
+        const ws = calculateWelchSatterthwaite(contributions);
+        const u_c_rel = ws.u_c;
+        const v_eff = ws.v_eff;
 
         // Calcolo Incertezza Estesa
-        const k = getStudentTValue(v_eff);
-        const U_rel_perc = k * u_c_rel * 100;
+        const k = ws.k;
+        const U_rel_perc = ws.U * 100;
         const U_abs = (U_rel_perc / 100) * stats.mean;
 
         return {
