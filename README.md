@@ -17,7 +17,7 @@ Tutti i calcoli vengono eseguiti direttamente nel browser, in locale, senza invi
 - **Incertezza estesa e massima garantita:** combinazione dei contributi con formula di Welch-Satterthwaite e fattore di copertura *k*.
 - **Librerie personalizzabili:** gestione di vetreria, pipette, bilance e metodi/criteri (salvati nel browser ed esportabili/importabili in `.json`).
 - **Reportistica:** report singolo (esteso o compatto) e multiprogetto esportabili in **PDF**, **Excel** e **Word**.
-- **Verifica validazione:** 13 casi di test integrati (9 da norme/guide ufficiali Eurachem QUAM 2012, Unichim 179/1, NIST, JCGM 100 GUM, EURAMET cg-18 + 4 sintetici) con dettaglio dei passaggi di calcolo ed esportazione Verbale PDF/Word.
+- **Verifica validazione:** 17 casi di test integrati (9 da norme/guide ufficiali Eurachem QUAM 2012, Unichim 179/1, NIST, JCGM 100 GUM, EURAMET cg-18 + 8 di verifica interna a doppio calcolo) con dettaglio dei passaggi di calcolo ed esportazione Verbale PDF/Word.
 
 ---
 
