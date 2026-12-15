@@ -9,7 +9,7 @@ on:
 
 jobs:
   verifica-validazione:
-    name: Sintassi, 10 Test di Validazione e Bozza Automatica
+    name: Sintassi, Batteria di Validazione e Bozza Automatica
     runs-on: ubuntu-latest
 
     steps:

@@ -118,7 +118,7 @@ def run_checks() -> int:
                 if not ok:
                     print(f"           Dettaglio errore/confronto: {json.dumps(res, ensure_ascii=False)}")
 
-            assert total >= 17, f"Attesi almeno 17 test di validazione, trovati {total}."
+            assert total >= 20, f"Attesi almeno 20 test di validazione, trovati {total}."
             assert suite_results["allPassed"] and failed == 0, (
                 f"Validazione fallita: {failed} test su {total} non superati."
             )
@@ -132,6 +132,9 @@ def run_checks() -> int:
                 "internal_treatment_extraction_concentration",
                 "internal_calibration_solution",
                 "internal_guaranteed_uncertainty",
+                "internal_regression_vs_icv",
+                "internal_stats_recovery_repeatability",
+                "internal_sst_raw_weights",
             }
             actual_ids = {res.get("testId") for res in suite_results["results"]}
             missing_ids = expected_ids - actual_ids
@@ -142,14 +145,15 @@ def run_checks() -> int:
                 "Banner CONFORME non visualizzato correttamente nella scheda Validazione."
             )
 
-            # Verifica visualizzazione pulita del singolo test GUM H.1.6 (nessun [object Object])
-            page.select_option("#validation-test-select", "gum_h1_6_welch_satterthwaite")
-            page.click("#run-validation-btn")
-            single_text = page.locator("#validation-results-container").inner_text()
-            assert "[object Object]" not in single_text, (
-                "Trovato '[object Object]' nella visualizzazione degli input del test GUM H.1.6."
-            )
-            assert "SUPERATO" in single_text, "Il test singolo GUM H.1.6 deve risultare SUPERATO."
+            # Verifica visualizzazione pulita dei test con input strutturati (nessun [object Object])
+            for check_id in ("gum_h1_6_welch_satterthwaite", "internal_sst_raw_weights"):
+                page.select_option("#validation-test-select", check_id)
+                page.click("#run-validation-btn")
+                single_text = page.locator("#validation-results-container").inner_text()
+                assert "[object Object]" not in single_text, (
+                    f"Trovato '[object Object]' nella visualizzazione degli input del test {check_id}."
+                )
+                assert "SUPERATO" in single_text, f"Il test singolo {check_id} deve risultare SUPERATO."
 
             still_hidden = page.locator("#autosave-status-text").evaluate(
                 "el => el.classList.contains('hidden')"

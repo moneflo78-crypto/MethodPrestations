@@ -148,6 +148,22 @@ async function actionCalculateAll() {
     }
 }
 
+/**
+ * Converte una lista di pesate grezze SST ({ m0, m1 } in grammi) e un volume filtrato (mL)
+ * nelle corrispondenti concentrazioni in mg/L: C = ((m1 - m0) * 1000) / (volume_mL / 1000).
+ * @param {Array<{m0: number|null, m1: number|null}>} sstData - Coppie di pesate filtro vuoto (m0) e filtro con residuo (m1) in g.
+ * @param {number} volume_mL - Volume filtrato in mL.
+ * @returns {{ netWeights: number[], concentrations: number[] }}
+ */
+function calculateSSTConcentrations(sstData, volume_mL) {
+    const netWeights = (sstData || [])
+        .filter(row => row.m1 !== null && row.m0 !== null && !isNaN(row.m1) && !isNaN(row.m0))
+        .map(row => row.m1 - row.m0);
+    const volume_L = volume_mL / 1000;
+    const concentrations = volume_L > 0 ? netWeights.map(w => (w * 1000) / volume_L) : [];
+    return { netWeights, concentrations };
+}
+
 async function processSample(sample) {
     try {
         appState.results[sample.id] = {
@@ -167,28 +183,26 @@ async function processSample(sample) {
         let data;
 
         if (sample.mode === 'sst') {
-            // For SST, calculate Net Weights first
-            const netWeights = sample.sstData
-                .filter(row => row.m1 !== null && row.m0 !== null && !isNaN(row.m1) && !isNaN(row.m0))
-                .map(row => row.m1 - row.m0);
+            // Verifica presenza di pesate valide
+            const validRows = (sample.sstData || [])
+                .filter(row => row.m1 !== null && row.m0 !== null && !isNaN(row.m1) && !isNaN(row.m0));
 
-            if (netWeights.length === 0) {
+            if (validRows.length === 0) {
                  addLog('error', 'Nessun dato valido inserito per SST.');
                  appState.results[sample.id].error = 'Nessun dato valido inserito.';
                  return;
             }
 
-            // Then convert to Concentration (mg/L)
-            // Concentration = (NetWeight_g * 1000) / Volume_L
+            // Converte in concentrazione (mg/L) tramite la funzione condivisa calculateSSTConcentrations
             const glassware = appState.libraries.glassware[sample.glasswareId];
             if (!glassware) {
                 addLog('error', 'Vetreria non selezionata per SST. Impossibile calcolare la concentrazione.');
                 appState.results[sample.id].error = 'Selezionare la vetreria.';
                 return;
             }
-            const volume_L = glassware.volume / 1000;
+            const { concentrations } = calculateSSTConcentrations(sample.sstData, glassware.volume);
 
-            data = netWeights.map(w => (w * 1000) / volume_L);
+            data = concentrations;
             addLog('info', `SST: Convertiti ${data.length} pesi netti in concentrazione (mg/L) usando volume ${glassware.volume} mL.`);
 
         } else {

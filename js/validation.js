@@ -23,7 +23,10 @@ function getValidationExecutor(type) {
         'matrix-spike': executeMatrixSpikeValidation,
         'treatment-extraction-concentration': executeExtractionConcentrationValidation,
         'calibration-solution': executeCalibrationSolutionValidation,
-        'guaranteed-uncertainty': executeGuaranteedUncertaintyValidation
+        'guaranteed-uncertainty': executeGuaranteedUncertaintyValidation,
+        'regression-icv': executeRegressionIcvValidation,
+        'descriptive-stats-recovery': executeDescriptiveStatsRecoveryValidation,
+        'sst-raw-weights': executeSstRawWeightsValidation
     };
     return executors[type] || null;
 }
@@ -113,6 +116,9 @@ function formatValidationInputValue(value) {
                 if ('name' in item && 'value' in item && 'dof' in item) {
                     const dofStr = (item.dof === Infinity) ? 'Infinito' : item.dof;
                     return `${item.name}: ${item.value} (v=${dofStr})`;
+                }
+                if ('m0' in item && 'm1' in item) {
+                    return `m0=${item.m0} g / m1=${item.m1} g`;
                 }
                 return JSON.stringify(item);
             }).join('; ');
@@ -2151,5 +2157,279 @@ function executeGuaranteedUncertaintyValidation(testCase) {
         error: null
     };
 }
+
+function executeRegressionIcvValidation(testCase) {
+    const inp = testCase.inputs;
+    const exp = testCase.expectedResults;
+
+    const backupCalibration = deepCopy(appState.calibration);
+    const backupSamples = deepCopy(appState.samples);
+    const backupTreatments = deepCopy(appState.treatments);
+
+    let resHigh = null;
+    let resLow = null;
+    try {
+        appState.samples = [];
+        appState.treatments = [];
+        appState.calibration.points = inp.cal_x.map((x, idx) => ({
+            id: idx + 1,
+            x: x,
+            y: inp.cal_y[idx]
+        }));
+        appState.calibration.manualSample = { xk: inp.sample_xk, p: inp.sample_p };
+
+        // Caso A: ICV alto -> deve vincere 'Controllo Taratura'
+        appState.calibration.max_rsd_icv = inp.high_rsd_icv_perc;
+        actionCalculateRegression();
+        if (appState.calibration.results?.error) throw new Error(appState.calibration.results.error);
+        resHigh = deepCopy(appState.calibration.results.samples.find(s => s.sampleName === "Campione Manuale"));
+
+        // Caso B: ICV basso -> deve vincere 'Incertezza Taratura'
+        appState.calibration.max_rsd_icv = inp.low_rsd_icv_perc;
+        actionCalculateRegression();
+        if (appState.calibration.results?.error) throw new Error(appState.calibration.results.error);
+        resLow = deepCopy(appState.calibration.results.samples.find(s => s.sampleName === "Campione Manuale"));
+
+        if (!resHigh || !resLow) throw new Error("Risultati del campione manuale non trovati nella regressione.");
+    } catch (e) {
+        return { error: e.message };
+    } finally {
+        appState.calibration = backupCalibration;
+        appState.samples = backupSamples;
+        appState.treatments = backupTreatments;
+    }
+
+    const comparison = {};
+    let allTestsPassed = true;
+
+    const passUxRetta = Math.abs(resHigh.ux_calib_orig - exp.ux_retta) < 0.001;
+    if (!passUxRetta) allTestsPassed = false;
+    comparison['u_x da Retta (orig.)'] = {
+        calculated: resHigh.ux_calib_orig.toFixed(4),
+        expected: exp.ux_retta.toFixed(4),
+        pass: passUxRetta,
+        difference: resHigh.ux_calib_orig - exp.ux_retta
+    };
+
+    const passUxIcv = Math.abs(resHigh.ux - exp.ux_icv_high) < 0.001;
+    if (!passUxIcv) allTestsPassed = false;
+    comparison['u_finale (ICV alto 10%)'] = {
+        calculated: resHigh.ux.toFixed(4),
+        expected: exp.ux_icv_high.toFixed(4),
+        pass: passUxIcv,
+        difference: resHigh.ux - exp.ux_icv_high
+    };
+
+    const passUrelHigh = Math.abs(resHigh.ux_rel_perc - exp.u_rel_perc_high) < 0.001;
+    if (!passUrelHigh) allTestsPassed = false;
+    comparison['u_finale % (ICV alto 10%)'] = {
+        calculated: resHigh.ux_rel_perc.toFixed(4),
+        expected: exp.u_rel_perc_high.toFixed(4),
+        pass: passUrelHigh,
+        difference: resHigh.ux_rel_perc - exp.u_rel_perc_high
+    };
+
+    const passSourceHigh = resHigh.source === exp.source_high;
+    if (!passSourceHigh) allTestsPassed = false;
+    comparison['Fonte selezionata (ICV alto)'] = {
+        calculated: resHigh.source,
+        expected: exp.source_high,
+        pass: passSourceHigh,
+        difference: NaN
+    };
+
+    const passUxLow = Math.abs(resLow.ux - exp.ux_final_low) < 0.001;
+    if (!passUxLow) allTestsPassed = false;
+    comparison['u_finale (ICV basso 1%)'] = {
+        calculated: resLow.ux.toFixed(4),
+        expected: exp.ux_final_low.toFixed(4),
+        pass: passUxLow,
+        difference: resLow.ux - exp.ux_final_low
+    };
+
+    const passSourceLow = resLow.source === exp.source_low;
+    if (!passSourceLow) allTestsPassed = false;
+    comparison['Fonte selezionata (ICV basso)'] = {
+        calculated: resLow.source,
+        expected: exp.source_low,
+        pass: passSourceLow,
+        difference: NaN
+    };
+
+    const calculationSteps = [
+        {
+            step: "Incertezza da Retta dei Minimi Quadrati",
+            formula: "$$u_x(retta)$$",
+            value: resHigh.ux_calib_orig.toFixed(4),
+            notes: `Per x_k = ${inp.sample_xk}, p = ${inp.sample_p}`
+        },
+        {
+            step: "Caso ICV alto (10%)",
+            formula: "$$u_{ICV} = \\frac{RSD_{ICV}}{\\sqrt{3} \\cdot 100} \\cdot |x_k|$$",
+            value: `${resHigh.ux.toFixed(4)} (${resHigh.ux_rel_perc.toFixed(4)}%)`,
+            notes: `Fonte selezionata: ${resHigh.source} (u_ICV > u_retta)`
+        },
+        {
+            step: "Caso ICV basso (1%)",
+            formula: "$$\\max(u_{retta}, u_{ICV})$$",
+            value: `${resLow.ux.toFixed(4)} (u_ICV = ${resLow.ux_icv.toFixed(4)})`,
+            notes: `Fonte selezionata: ${resLow.source} (u_retta > u_ICV)`
+        }
+    ];
+
+    return {
+        testId: testCase.id,
+        testName: testCase.name,
+        inputs: testCase.inputs,
+        comparison: comparison,
+        allPassed: allTestsPassed,
+        calculationSteps: calculationSteps,
+        passCondition: testCase.passCondition,
+        error: null
+    };
+}
+
+function executeDescriptiveStatsRecoveryValidation(testCase) {
+    const { data, nominal_value } = testCase.inputs;
+    const exp = testCase.expectedResults;
+
+    const stats = calculateDescriptiveStatistics(data, nominal_value);
+    if (!stats) {
+        return { error: "Impossibile calcolare le statistiche descrittive." };
+    }
+
+    const comparison = {};
+    let allTestsPassed = true;
+
+    const checks = [
+        ['Media', stats.mean, exp.mean],
+        ['CV (%)', stats.cv_percent, exp.cv_percent],
+        ['Limite Ripetibilità (r)', stats.repeatability_limit_r, exp.repeatability_limit_r],
+        ['Limite Ripetibilità (r%)', stats.repeatability_limit_r_percent, exp.repeatability_limit_r_percent],
+        ['Recupero (%)', stats.recovery, exp.recovery_percent]
+    ];
+
+    checks.forEach(([label, calcVal, expVal]) => {
+        const pass = Math.abs(calcVal - expVal) < 0.001;
+        if (!pass) allTestsPassed = false;
+        comparison[label] = {
+            calculated: calcVal.toFixed(4),
+            expected: expVal.toFixed(4),
+            pass: pass,
+            difference: calcVal - expVal
+        };
+    });
+
+    const calculationSteps = [
+        {
+            step: "Media e Deviazione Standard",
+            formula: "$$\\bar{x},\\ s,\\ CV\\% = \\frac{s}{\\bar{x}} \\cdot 100$$",
+            value: `Media = ${stats.mean.toFixed(4)}, s = ${stats.stdDev.toFixed(4)}, CV% = ${stats.cv_percent.toFixed(4)}%`,
+            notes: `n = ${stats.n}`
+        },
+        {
+            step: "Limite di Ripetibilità (r e r%)",
+            formula: "$$r = t_{95}(n-1) \\cdot \\sqrt{2} \\cdot s;\\ r\\% = \\frac{r}{\\bar{x}} \\cdot 100$$",
+            value: `r = ${stats.repeatability_limit_r.toFixed(4)} (${stats.repeatability_limit_r_percent.toFixed(4)}%)`,
+            notes: `Con t(9) = ${stats.t_value}`
+        },
+        {
+            step: "Recupero Percentuale",
+            formula: "$$Rec\\% = \\frac{\\bar{x}}{V_{nominale}} \\cdot 100$$",
+            value: `${stats.recovery.toFixed(4)} %`,
+            notes: `Rispetto a V_nominale = ${nominal_value} (calculateDescriptiveStatistics)`
+        }
+    ];
+
+    return {
+        testId: testCase.id,
+        testName: testCase.name,
+        inputs: testCase.inputs,
+        comparison: comparison,
+        allPassed: allTestsPassed,
+        calculationSteps: calculationSteps,
+        passCondition: testCase.passCondition,
+        error: null
+    };
+}
+
+function executeSstRawWeightsValidation(testCase) {
+    const { volume_mL, sst_weighings } = testCase.inputs;
+    const exp = testCase.expectedResults;
+
+    const { netWeights, concentrations } = calculateSSTConcentrations(sst_weighings, volume_mL);
+    if (concentrations.length !== exp.concentrations_mg_L.length) {
+        return { error: `Attese ${exp.concentrations_mg_L.length} concentrazioni SST, ottenute ${concentrations.length}.` };
+    }
+    const stats = calculateDescriptiveStatistics(concentrations);
+    if (!stats) {
+        return { error: "Impossibile calcolare le statistiche sulle concentrazioni SST." };
+    }
+
+    const comparison = {};
+    let allTestsPassed = true;
+
+    concentrations.forEach((cVal, idx) => {
+        const expVal = exp.concentrations_mg_L[idx];
+        const pass = Math.abs(cVal - expVal) < 0.001;
+        if (!pass) allTestsPassed = false;
+        comparison[`Concentrazione Replica ${idx + 1} (mg/L)`] = {
+            calculated: cVal.toFixed(4),
+            expected: expVal.toFixed(4),
+            pass: pass,
+            difference: cVal - expVal
+        };
+    });
+
+    const statChecks = [
+        ['Media SST (mg/L)', stats.mean, exp.mean_mg_L],
+        ['Deviazione Standard SST (mg/L)', stats.stdDev, exp.std_dev_mg_L],
+        ['CV% SST', stats.cv_percent, exp.cv_percent]
+    ];
+
+    statChecks.forEach(([label, calcVal, expVal]) => {
+        const pass = Math.abs(calcVal - expVal) < 0.001;
+        if (!pass) allTestsPassed = false;
+        comparison[label] = {
+            calculated: calcVal.toFixed(4),
+            expected: expVal.toFixed(4),
+            pass: pass,
+            difference: calcVal - expVal
+        };
+    });
+
+    const calculationSteps = [
+        {
+            step: "Pesi Netti (m1 - m0)",
+            formula: "$$W_{net} = m_1 - m_0\\ (g)$$",
+            value: netWeights.map(w => w.toFixed(4) + " g").join("; "),
+            notes: `Volume filtrato = ${volume_mL} mL (${(volume_mL / 1000).toFixed(2)} L)`
+        },
+        {
+            step: "Conversione in Concentrazione (mg/L)",
+            formula: "$$C = \\frac{W_{net} \\cdot 1000}{V_L}$$",
+            value: concentrations.map(c => c.toFixed(2) + " mg/L").join("; "),
+            notes: "Calcolato da calculateSSTConcentrations"
+        },
+        {
+            step: "Statistiche sulle Concentrazioni SST",
+            formula: "$$\\bar{C},\\ s,\\ CV\\%$$",
+            value: `Media = ${stats.mean.toFixed(4)} mg/L, s = ${stats.stdDev.toFixed(4)} mg/L, CV = ${stats.cv_percent.toFixed(4)}%`,
+            notes: "Calcolato da calculateDescriptiveStatistics"
+        }
+    ];
+
+    return {
+        testId: testCase.id,
+        testName: testCase.name,
+        inputs: testCase.inputs,
+        comparison: comparison,
+        allPassed: allTestsPassed,
+        calculationSteps: calculationSteps,
+        passCondition: testCase.passCondition,
+        error: null
+    };
+}
+
 
 
