@@ -896,7 +896,7 @@ function actionCalculateTreatmentChain(treatmentSampleId) {
                     currentConcentration = sourceConc;
                     initialConcentrationForSummary = sourceConc;
                     // U% (k=2) -> u_rel
-                    const u_rel_initial = (sourceUnc / 100) / 2 / Math.sqrt(3);
+                    const u_rel_initial = (sourceUnc / 100) / 2;
                     sum_u_rel_sq = (u_rel_initial * u_rel_initial);
                 } else if (treatment.source.type === 'spike') {
                     if (treatment.source.spikeSampleId === null) throw new Error("Matrix spike non selezionato.");
@@ -1163,7 +1163,7 @@ function actionCalculateSpikeUncertainty(sampleId) {
         const contributions = []; // Array per memorizzare i contributi di incertezza
 
         if (refMaterialData.initialUncertainty !== null && refMaterialData.initialUncertainty > 0) {
-            const u_rel_initial = refMaterialData.initialUncertainty / (200 * Math.sqrt(3));
+            const u_rel_initial = (refMaterialData.initialUncertainty / 100) / 2;
             contributions.push({ name: 'Materiale di Riferimento', u_rel: u_rel_initial });
             const uncertaintyRelPerc = u_rel_initial * 100;
             if (useCommon) {
@@ -1239,10 +1239,19 @@ function actionCalculateSpikeUncertainty(sampleId) {
         let concentrationBeforeStep = convertedInitialConcentration;
         sampleState.steps.forEach((step, index) => {
             const withdrawalsText = step.withdrawals.map(w => `${w.volume} mL (pipetta: ${w.pipette})`).join(' e ');
-            const flask = appState.libraries.glassware[step.dilutionFlask];
             const initialConcForStep = concentrationBeforeStep;
             const finalConcForStep = step.intermediateConcentration;
-            summaryLines.push(`<b>Passaggio ${index + 1}:</b> Prelievo di ${withdrawalsText} da soluzione a ${initialConcForStep.toPrecision(4)} ${targetUnit}. Diluizione a ${flask.volume} mL per una concentrazione finale di ${finalConcForStep.toPrecision(4)} ${targetUnit}.`);
+            let finalVolumeText;
+            if (step.dilutionType === 'addSolvent') {
+                const totalWithdrawalVolume = step.withdrawals.reduce((sum, w) => sum + parseFloat(String(w.volume).replace(',', '.')), 0);
+                const addedSolventVolume = parseFloat(String(step.addedSolventVolume).replace(',', '.'));
+                const finalVolume = totalWithdrawalVolume + addedSolventVolume;
+                finalVolumeText = `aggiungendo ${addedSolventVolume} mL di solvente per un volume finale di ${finalVolume.toFixed(2)} mL`;
+            } else {
+                const flask = appState.libraries.glassware[step.dilutionFlask];
+                finalVolumeText = `a ${flask.volume} mL`;
+            }
+            summaryLines.push(`<b>Passaggio ${index + 1}:</b> Prelievo di ${withdrawalsText} da soluzione a ${initialConcForStep.toPrecision(4)} ${targetUnit}. Diluizione ${finalVolumeText} per una concentrazione finale di ${finalConcForStep.toPrecision(4)} ${targetUnit}.`);
             concentrationBeforeStep = finalConcForStep;
         });
         const summary = summaryLines.join('<br>');
@@ -1364,7 +1373,7 @@ function actionCalculateCalibrationSolutionUncertainty(pointId) {
         let sum_u_rel_sq = 0;
 
         if (pointState.initialUncertainty !== null && pointState.initialUncertainty > 0) {
-            const u_rel_initial = pointState.initialUncertainty / (200 * Math.sqrt(3));
+            const u_rel_initial = (pointState.initialUncertainty / 100) / 2;
             sum_u_rel_sq += (u_rel_initial * u_rel_initial);
             pointState.initialUncertaintyRelPerc = u_rel_initial * 100;
         }
@@ -1594,10 +1603,10 @@ function calculateGuaranteedPreparationUncertainty(treatmentSample, projectState
 
     let sum_u_rel_sq = 0;
 
-    // 1. Contributo del materiale di riferimento
+    // 1. Contributo del materiale di riferimento (U% con k=2 -> u_rel = U% / 200)
     const U_ref_mat_perc = method.u_rif_perc;
     if (U_ref_mat_perc === undefined || U_ref_mat_perc === null) throw new Error(`Criterio 'u_rif_perc' non definito per il metodo ${methodId}.`);
-    const u_rel_ref_mat = (U_ref_mat_perc / 100) / 2 / Math.sqrt(3);
+    const u_rel_ref_mat = (U_ref_mat_perc / 100) / 2;
     sum_u_rel_sq += (u_rel_ref_mat * u_rel_ref_mat);
 
     // 2. Contributi dalla catena di trattamento
@@ -1612,7 +1621,7 @@ function calculateGuaranteedPreparationUncertainty(treatmentSample, projectState
                 if (!w.pipette || isNaN(withdrawalVolume) || withdrawalVolume <= 0) throw new Error(`Diluizione (Passaggio ${stepNum}): Dati di prelievo incompleti o non validi.`);
 
                 const U_pipette_garantita_perc = findGuaranteedPipetteUncertainty(w.pipette, withdrawalVolume, projectState);
-                const u_rel_pipette = (U_pipette_garantita_perc / 100) / 2 / Math.sqrt(3);
+                const u_rel_pipette = (U_pipette_garantita_perc / 100) / 2;
                 const u_abs_pipette = u_rel_pipette * withdrawalVolume;
                 sum_u_abs_sq_withdrawals += (u_abs_pipette * u_abs_pipette);
                 totalWithdrawalVolume += withdrawalVolume;
@@ -1626,7 +1635,7 @@ function calculateGuaranteedPreparationUncertainty(treatmentSample, projectState
                 const u_abs_total_withdrawal = Math.sqrt(sum_u_abs_sq_withdrawals);
 
                 const U_solvent_pipette_perc = findGuaranteedPipetteUncertainty(treatment.addedSolventPipette, addedSolventVolume, projectState);
-                const u_rel_solvent_pipette = (U_solvent_pipette_perc / 100) / 2 / Math.sqrt(3);
+                const u_rel_solvent_pipette = (U_solvent_pipette_perc / 100) / 2;
                 const u_abs_solvent = u_rel_solvent_pipette * addedSolventVolume;
 
                 const Vi = totalWithdrawalVolume;
@@ -1677,7 +1686,7 @@ function calculateGuaranteedPreparationUncertainty(treatmentSample, projectState
                     if (!aliquot.pipette) throw new Error(`Estrazione (Pipetta, Passaggio ${stepNum}): Pipetta non selezionata per aliquota.`);
 
                     const U_pipette_garantita_perc = findGuaranteedPipetteUncertainty(aliquot.pipette, aliquotVolume, projectState);
-                    const u_rel_pipette = (U_pipette_garantita_perc / 100) / 2 / Math.sqrt(3);
+                    const u_rel_pipette = (U_pipette_garantita_perc / 100) / 2;
                     const u_abs_pipette = u_rel_pipette * aliquotVolume;
                     sum_u_abs_sq_aliquots += (u_abs_pipette * u_abs_pipette);
                     totalAliquotVolume += aliquotVolume;
