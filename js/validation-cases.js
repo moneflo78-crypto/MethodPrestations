@@ -409,6 +409,79 @@ const VALIDATION_TEST_CASES = [
             U_abs: 8.5385
         },
         passCondition: "Il test è superato se la pipetta garantita coincide esattamente con 1,6% (ignorando la pipetta non equivalente), u_prep (%) coincide entro 0,001% e U garantita (% e assoluta) coincide entro 0,01 rispetto al doppio calcolo indipendente."
+    },
+    {
+        id: 'internal_regression_vs_icv',
+        name: "Verifica Interna: Retta di Taratura vs Controllo Taratura (ICV)",
+        category: "Taratura",
+        sourceType: "synthetic",
+        reference: "Verifica interna a doppio calcolo (actionCalculateRegression: confronto automatico u_retta vs max_rsd_icv / sqrt(3))",
+        description: "Verifica entrambi i rami della logica di selezione in actionCalculateRegression su una retta a 5 punti (10-50) e campione x_k = 25 (p = 1): con controllo taratura alto (RSD_ICV = 10% -> u_icv = 1,4434 > u_retta = 0,1933) il programma deve selezionare 'Controllo Taratura', mentre con controllo taratura basso (RSD_ICV = 1% -> u_icv = 0,1443 < u_retta = 0,1933) deve mantenere 'Incertezza Taratura'.",
+        type: 'regression-icv',
+        inputs: {
+            cal_x: [10, 20, 30, 40, 50],
+            cal_y: [10.1, 19.9, 30.2, 39.8, 50.0],
+            sample_xk: 25.0,
+            sample_p: 1,
+            high_rsd_icv_perc: 10.0,
+            low_rsd_icv_perc: 1.0
+        },
+        expectedResults: {
+            ux_retta: 0.1933,
+            ux_icv_high: 1.4434,
+            u_rel_perc_high: 5.7735,
+            source_high: 'Controllo Taratura',
+            ux_final_low: 0.1933,
+            source_low: 'Incertezza Taratura'
+        },
+        passCondition: "Il test è superato se gli scarti assoluti su u_retta, u_icv e u_rel% sono < 0,001 e se il programma seleziona correttamente 'Controllo Taratura' nel caso ICV alto e 'Incertezza Taratura' nel caso ICV basso."
+    },
+    {
+        id: 'internal_stats_recovery_repeatability',
+        name: "Verifica Interna: Statistiche con Valore Nominale (Recupero %, CV%, r e r%)",
+        category: "Statistica di Base",
+        sourceType: "synthetic",
+        reference: "Verifica interna a doppio calcolo (calculateDescriptiveStatistics con nominalValue: Recupero %, CV%, r e r%)",
+        description: "Verifica il calcolo completo di Media, CV%, Limite di Ripetibilità assoluto (r) e percentuale (r%) e Recupero % tramite la funzione reale calculateDescriptiveStatistics(data, nominalValue) su 10 repliche (media = 100,0) rispetto a un valore nominale di 105,0 (Recupero atteso = 95,24%).",
+        type: 'descriptive-stats-recovery',
+        inputs: {
+            data: [98.0, 99.0, 100.0, 101.0, 102.0, 99.5, 100.5, 98.5, 101.5, 100.0],
+            nominal_value: 105.0
+        },
+        expectedResults: {
+            mean: 100.0,
+            cv_percent: 1.2910,
+            repeatability_limit_r: 4.1298,
+            repeatability_limit_r_percent: 4.1298,
+            recovery_percent: 95.2381
+        },
+        passCondition: "Il test è superato se Media, CV%, r, r% e Recupero % coincidono entro 0,001 rispetto al doppio calcolo indipendente."
+    },
+    {
+        id: 'internal_sst_raw_weights',
+        name: "Verifica Interna: Conversione Pesi Grezzi SST (m1 - m0 -> mg/L)",
+        category: "Statistica di Base",
+        sourceType: "synthetic",
+        reference: "Verifica interna a doppio calcolo (calculateSSTConcentrations + calculateDescriptiveStatistics: C = (m1 - m0) * 1000 / V_L)",
+        description: "Verifica la conversione reale delle pesate grezze dei filtri SST (m0 filtro vuoto, m1 filtro con residuo in grammi) in concentrazioni mg/L tramite la funzione condivisa calculateSSTConcentrations su 4 repliche filtrate con cilindro da 500 mL (0,5 L), seguita dal calcolo di Media, Deviazione Standard e CV%.",
+        type: 'sst-raw-weights',
+        inputs: {
+            volume_mL: 500,
+            sst_weighings: [
+                { m0: 0.1200, m1: 0.1450 },
+                { m0: 0.1210, m1: 0.1470 },
+                { m0: 0.1195, m1: 0.1440 },
+                { m0: 0.1205, m1: 0.1460 }
+            ]
+        },
+        expectedResults: {
+            concentrations_mg_L: [50.0, 52.0, 49.0, 51.0],
+            mean_mg_L: 50.5,
+            std_dev_mg_L: 1.2910,
+            cv_percent: 2.5564
+        },
+        passCondition: "Il test è superato se tutte e 4 le concentrazioni convertite (mg/L) coincidono entro 0,001 e se Media, Deviazione Standard e CV% coincidono entro 0,001 rispetto al doppio calcolo indipendente."
     }
 ];
+
 

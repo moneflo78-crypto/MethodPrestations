@@ -404,7 +404,7 @@ I criteri di accettabilità per il superamento del test sono:
 - **Conformità logica:** I risultati qualitativi o booleani (es. "il test di Shapiro-Wilk indica normalità", "il valore X è un outlier") devono corrispondere esattamente all'atteso.
 - **Verifica Passaggi Intermedi:** Per calcoli complessi (es. Regressione), il sistema verifica non solo il risultato finale ma anche i parametri intermedi (es. pendenza, intercetta) per garantire la correttezza dell'intero algoritmo.
 
-#### Casi di Test Implementati (17 casi: 9 da norme/guide ufficiali + 8 di verifica interna)
+#### Casi di Test Implementati (20 casi: 9 da norme/guide ufficiali + 11 di verifica interna)
 
 ##### Casi da norme e guide ufficiali
 
@@ -465,6 +465,15 @@ I criteri di accettabilità per il superamento del test sono:
 
 17. **Verifica Interna: Incertezza Massima Garantita e Pipette Equivalenti**
     - **Obiettivo:** Verificare `findGuaranteedPipetteUncertainty` (raggruppamento delle sole pipette equivalenti e scelta conservativa del massimo su volume intermedio) e `calculateGuaranteedExpandedUncertainty` (aggregazione dei criteri massimi di metodo con $k = 2$).
+
+18. **Verifica Interna: Retta di Taratura vs Controllo Taratura (ICV)**
+    - **Obiettivo:** Verificare entrambi i rami di scelta in `actionCalculateRegression`: selezione di `"Controllo Taratura"` quando $u_{ICV} = (RSD_{ICV}/\sqrt{3}) \cdot |x_k|$ supera $u_{retta}$, e mantenimento di `"Incertezza Taratura"` nel caso opposto.
+
+19. **Verifica Interna: Statistiche con Valore Nominale (Recupero %, CV%, r e r%)**
+    - **Obiettivo:** Verificare `calculateDescriptiveStatistics(data, nominalValue)` su Media, CV%, limiti di ripetibilità assoluto ($r$) e percentuale ($r\%$) e Recupero percentuale.
+
+20. **Verifica Interna: Conversione Pesi Grezzi SST ($m_1 - m_0 \to \text{mg/L}$)**
+    - **Obiettivo:** Verificare la funzione condivisa `calculateSSTConcentrations` nella conversione delle pesate del filtro vuoto ($m_0$) e con residuo ($m_1$) in concentrazione $\text{mg/L}$ rispetto al volume filtrato, seguita dalle statistiche descrittive.
 
 ---
 
