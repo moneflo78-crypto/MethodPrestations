@@ -17,7 +17,7 @@ Tutti i calcoli vengono eseguiti direttamente nel browser, in locale, senza invi
 - **Incertezza estesa e massima garantita:** combinazione dei contributi con formula di Welch-Satterthwaite e fattore di copertura *k*.
 - **Librerie personalizzabili:** gestione di vetreria, pipette, bilance e metodi/criteri (salvati nel browser ed esportabili/importabili in `.json`).
 - **Reportistica:** report singolo (esteso o compatto) e multiprogetto esportabili in **PDF**, **Excel** e **Word**.
-- **Verifica validazione:** 20 casi di test integrati (9 da norme/guide ufficiali Eurachem QUAM 2012, Unichim 179/1, NIST, JCGM 100 GUM, EURAMET cg-18 + 11 di verifica interna a doppio calcolo) con dettaglio dei passaggi di calcolo ed esportazione Verbale PDF/Word.
+- **Verifica validazione:** 20 casi di test integrati (9 da norme/guide ufficiali Eurachem QUAM 2012, Unichim 179/1, NIST, JCGM 100 GUM, EURAMET cg-18 + 11 di verifica interna a doppio calcolo) con dettaglio dei passaggi di calcolo, **quaderno Excel indipendente (`VALIDAZIONE_DOPPIO_CALCOLO.xlsx`)** con formule vive per tutti i 20 test ed esportazione Verbale PDF/Word con richiamo diretto alla scheda Excel.
 
 ---
 
@@ -49,10 +49,12 @@ Non è richiesta alcuna installazione. Hai due modi:
 | `js/` | Moduli JavaScript ordinati per argomento (`validation-cases.js`, `statistics.js`, `state-and-utils.js`, `render.js`, `calculations.js`, `libraries-and-projects.js`, `reports.js`, `validation.js`) |
 | `style.css` | Stili personalizzati dell'interfaccia e notifiche toast |
 | `lib/` | Librerie locali per funzionamento 100% offline (grafica Tailwind, statistiche, PDF, Excel, Word e formule MathJax) |
+| `VALIDAZIONE_DOPPIO_CALCOLO.xlsx` | Quaderno Excel indipendente con 21 schede (`00_Riepilogo` + 20 schede con formule vive) richiamato nel Verbale di Validazione |
 | `GUIDA_UTENTE.md` | Guida operativa per l'utente |
 | `MANUALE_TECNICO.md` | Documentazione matematica e tecnica |
 | `unccalib.py` | Script Python standalone per il calcolo dell'incertezza da retta dei minimi quadrati |
 | `test_project.json` | Progetto di esempio in formato JSON |
-| `tests/verify_app.py` | Script di verifica automatica offline (avvio pulito, tutti i test di validazione, esportazioni, bozza automatica e retta di taratura) |
+| `tests/generate_validation_excel.py` | Script Python che genera in modo riproducibile il quaderno `VALIDAZIONE_DOPPIO_CALCOLO.xlsx` |
+| `tests/verify_app.py` | Script di verifica automatica offline (avvio pulito, tutti i test di validazione, coerenza Excel, esportazioni, bozza automatica e retta di taratura) |
 | `.github/workflows/ci-validation.yml` | Controllo automatico su GitHub Actions eseguito a ogni modifica/proposta |
 | `.github/workflows/pages.yml` | Pubblicazione automatica dell'app web su GitHub Pages |

@@ -17,11 +17,27 @@ import http.server
 import json
 import sys
 import threading
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def read_xlsx_sheet_names(xlsx_path: Path) -> list[str]:
+    """Legge i nomi delle schede da un file .xlsx usando solo la libreria standard Python."""
+    with zipfile.ZipFile(xlsx_path, "r") as zf:
+        xml_bytes = zf.read("xl/workbook.xml")
+    root = ET.fromstring(xml_bytes)
+    sheets = []
+    for elem in root.iter():
+        if elem.tag.endswith("}sheet") or elem.tag == "sheet":
+            name = elem.attrib.get("name")
+            if name:
+                sheets.append(name)
+    return sheets
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -144,9 +160,34 @@ def run_checks() -> int:
             assert f"CONFORME ({passed}/{total} superati)" in banner_text, (
                 "Banner CONFORME non visualizzato correttamente nella scheda Validazione."
             )
+            assert "Scheda Excel" in banner_text and "01_Eurachem_A5" in banner_text and "20_SST_PesiGrezzi" in banner_text, (
+                "Riferimenti alle schede Excel mancanti nella tabella riepilogativa di Validazione."
+            )
 
-            # Verifica visualizzazione pulita dei test con input strutturati (nessun [object Object])
-            for check_id in ("gum_h1_6_welch_satterthwaite", "internal_sst_raw_weights"):
+            # Verifica presenza del file Excel indipendente e corrispondenza 1-a-1 di tutte le schede
+            excel_btn = page.locator("#btn-download-validation-excel")
+            assert excel_btn.is_visible(), "Pulsante 'Scarica Excel Doppio Calcolo' non visibile."
+            assert excel_btn.get_attribute("href") == "VALIDAZIONE_DOPPIO_CALCOLO.xlsx", (
+                "Collegamento del pulsante Excel non punta a VALIDAZIONE_DOPPIO_CALCOLO.xlsx."
+            )
+            excel_path = REPO_ROOT / "VALIDAZIONE_DOPPIO_CALCOLO.xlsx"
+            assert excel_path.exists() and excel_path.stat().st_size > 10000, (
+                "File VALIDAZIONE_DOPPIO_CALCOLO.xlsx mancante o troppo piccolo."
+            )
+            xlsx_sheets = read_xlsx_sheet_names(excel_path)
+            assert "00_Riepilogo" in xlsx_sheets, "Scheda indice '00_Riepilogo' mancante in VALIDAZIONE_DOPPIO_CALCOLO.xlsx."
+            for res in suite_results["results"]:
+                sheet = res.get("excelSheet")
+                assert sheet, f"Test '{res.get('testId')}' privo di campo excelSheet."
+                assert sheet in xlsx_sheets, (
+                    f"Scheda Excel '{sheet}' dichiarata dal test '{res.get('testId')}' non trovata nel file Excel: {xlsx_sheets}"
+                )
+
+            # Verifica visualizzazione pulita dei test con input strutturati (nessun [object Object]) e richiamo Excel
+            for check_id, expected_sheet in (
+                ("gum_h1_6_welch_satterthwaite", "08_GUM_WelchSatt"),
+                ("internal_sst_raw_weights", "20_SST_PesiGrezzi"),
+            ):
                 page.select_option("#validation-test-select", check_id)
                 page.click("#run-validation-btn")
                 single_text = page.locator("#validation-results-container").inner_text()
@@ -154,12 +195,16 @@ def run_checks() -> int:
                     f"Trovato '[object Object]' nella visualizzazione degli input del test {check_id}."
                 )
                 assert "SUPERATO" in single_text, f"Il test singolo {check_id} deve risultare SUPERATO."
+                desc_text = page.locator("#test-details-container").inner_text()
+                assert "VALIDAZIONE_DOPPIO_CALCOLO.xlsx" in desc_text and expected_sheet in desc_text, (
+                    f"Richiamo alla scheda Excel '{expected_sheet}' mancante nel riquadro del test {check_id}."
+                )
 
             still_hidden = page.locator("#autosave-status-text").evaluate(
                 "el => el.classList.contains('hidden')"
             )
             assert still_hidden, "L'esecuzione dei test non deve attivare il salvataggio automatico del progetto."
-            print("  OK - Tutti i test di validazione superati offline.")
+            print(f"  OK - Tutti i test di validazione superati offline e {len(xlsx_sheets)} schede Excel verificate.")
 
             # 3. Verifica esportazione Verbale di Validazione in PDF e Word (offline)
             print("[3/7] Verifica esportazione Verbale di Validazione PDF e Word (offline)...")
@@ -176,9 +221,18 @@ def run_checks() -> int:
             docx_path = Path(docx_download.path())
             assert docx_download.suggested_filename.endswith(".docx")
             assert docx_path.stat().st_size > 1000, "File Word del verbale vuoto o troppo piccolo."
+            with zipfile.ZipFile(docx_path, "r") as zf:
+                docx_xml = zf.read("word/document.xml").decode("utf-8", errors="ignore")
+            assert "VALIDAZIONE_DOPPIO_CALCOLO.xlsx" in docx_xml, (
+                "Il Verbale Word non contiene il richiamo a VALIDAZIONE_DOPPIO_CALCOLO.xlsx."
+            )
+            for sample_sheet in ("01_Eurachem_A5", "08_GUM_WelchSatt", "20_SST_PesiGrezzi"):
+                assert sample_sheet in docx_xml, (
+                    f"Il Verbale Word non contiene il richiamo alla scheda Excel '{sample_sheet}'."
+                )
             print(
                 f"  OK - Esportati offline: {pdf_download.suggested_filename} ({pdf_path.stat().st_size} B) "
-                f"e {docx_download.suggested_filename} ({docx_path.stat().st_size} B)."
+                f"e {docx_download.suggested_filename} ({docx_path.stat().st_size} B) con richiami Excel verificati."
             )
 
             # 4. Verifica salvataggio automatico della bozza, ripristino ed escaping HTML

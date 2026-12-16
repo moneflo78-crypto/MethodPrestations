@@ -11,6 +11,7 @@ const VALIDATION_TEST_CASES = [
         category: "Taratura",
         sourceType: "normative",
         reference: "Eurachem/CITAC Guide CG 4 'Quantifying Uncertainty in Analytical Measurement' (3rd ed. 2012), Esempio A5, pagg. 72-80 e Tabella A5.3",
+        excelSheet: '01_Eurachem_A5',
         description: "Replica l'esempio A5 della guida ufficiale Eurachem/CITAC CG 4 (QUAM 2012, determinazione del Cadmio rilasciato da ceramica via AAS): 15 punti di taratura (5 livelli da 0,1 a 0,9 mg/L in triplicato) e campione analizzato in duplicato (p = 2, assorbanza media 0,07136). Verifica pendenza, intercetta, deviazione standard residua, concentrazione c0 e incertezza u(c0) tramite le funzioni reali calculateRegressionLine e calculateUncertaintyForSample.",
         type: 'regression',
         inputs: {
@@ -42,6 +43,7 @@ const VALIDATION_TEST_CASES = [
         category: "Normalità e Outlier",
         sourceType: "normative",
         reference: "Unichim 179/1 (Ed. 2011), Esempio 1, par. 12",
+        excelSheet: '02_Unichim_ShapiroWilk',
         description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica la funzione reale shapiroWilk confrontando S², b, la statistica W e il parametro kp calcolati con i valori di letteratura.",
         type: 'shapiro-wilk',
         inputs: {
@@ -67,6 +69,7 @@ const VALIDATION_TEST_CASES = [
         category: "Normalità e Outlier",
         sourceType: "normative",
         reference: "Unichim 179/1 (Ed. 2011), Esempio 1, par. 12",
+        excelSheet: '03_Unichim_Huber',
         description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica il calcolo reale della Mediana, della MAD e l'identificazione dei dati anomali (0.63 e 0.64) tramite la funzione di Huber del programma.",
         type: 'huber-mad',
         inputs: {
@@ -86,6 +89,7 @@ const VALIDATION_TEST_CASES = [
         category: "Normalità e Outlier",
         sourceType: "normative",
         reference: "Unichim 179/1 (Ed. 2011), Esempio 1, par. 12",
+        excelSheet: '04_Unichim_Grubbs',
         description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica il calcolo reale della statistica G di Grubbs e il confronto con il valore critico per verificare che 0.63 non sia un outlier.",
         type: 'grubbs',
         inputs: {
@@ -107,6 +111,7 @@ const VALIDATION_TEST_CASES = [
         category: "Normalità e Outlier",
         sourceType: "normative",
         reference: "NIST/SEMATECH e-Handbook of Statistical Methods, Sez. 1.3.5.17.1 (dati Tietjen & Moore, isotopi di uranio, n=8)",
+        excelSheet: '05_NIST_Grubbs',
         description: "Replica l'esempio ufficiale NIST/SEMATECH con un dato anomalo reale (245,57). Verifica che la funzione reale calculateGrubbsTestDetails calcoli correttamente la statistica G = 2,4687 (pubblicata dal NIST) e identifichi il dato come outlier confermato. Nota: il manuale NIST adotta il valore critico a una coda (2,032 ad alpha=0,05), mentre il programma usa la tabella a due code (2,126, Unichim 179/1 / ISO 5725-2); in entrambi i casi il dato 245,57 supera nettamente la soglia.",
         type: 'grubbs',
         inputs: {
@@ -128,6 +133,7 @@ const VALIDATION_TEST_CASES = [
         category: "Normalità e Outlier",
         sourceType: "normative",
         reference: "Unichim 179/1 (Ed. 2011), Esempio 1, par. 12",
+        excelSheet: '06_Unichim_Dixon',
         description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica il calcolo reale della statistica Q di Dixon per il valore minimo (0.63), confermando che è inferiore al valore critico (non anomalo).",
         type: 'dixon',
         inputs: {
@@ -147,6 +153,7 @@ const VALIDATION_TEST_CASES = [
         category: "Statistica di Base",
         sourceType: "normative",
         reference: "Unichim 179/1 (Ed. 2011), Esempio 1, par. 12",
+        excelSheet: '07_Unichim_Statistiche',
         description: "Questo test replica l'esempio 1, paragrafo 12, del manuale Unichim 179/1 (Ed. 2011). Verifica il calcolo reale di Media, Deviazione Standard e Limite di Ripetibilità (r) tramite la stessa funzione usata nell'analisi campioni.",
         type: 'descriptive-stats',
         inputs: {
@@ -165,6 +172,7 @@ const VALIDATION_TEST_CASES = [
         category: "Incertezza Estesa",
         sourceType: "normative",
         reference: "JCGM 100:2008 (GUM), Allegato H.1 (Tabella H.1 e par. H.1.6) e Allegato G (Tabella G.2, p=95%)",
+        excelSheet: '08_GUM_WelchSatt',
         description: "Replica il calcolo di aggregazione e dei gradi di libertà effettivi (formula di Welch-Satterthwaite) dell'esempio di calibrazione del blocchetto pianparallelo pubblicato in JCGM 100:2008 (GUM, Allegato H.1.6) utilizzando direttamente la funzione condivisa calculateWelchSatterthwaite. Verifica u_c (31,67 nm, arrotondato a 32 nm nella GUM), v_eff troncato per difetto a 16 (come pubblicato in GUM H.1.6) e il fattore di copertura k al 95% dalla Tabella G.2 della GUM (2,120; la GUM H.1.6 illustra poi p=99%, mentre l'app opera al 95%).",
         type: 'welch-satterthwaite',
         inputs: {
@@ -190,6 +198,7 @@ const VALIDATION_TEST_CASES = [
         category: "Incertezza Estesa",
         sourceType: "normative",
         reference: "EURAMET Calibration Guide No. 18 (v.01), Appendice G, Esempio G1 (pagg. 57-58) — Bilancia analitica 200 g / 0,1 mg applicata al modello SST",
+        excelSheet: '09_EURAMET_SST',
         description: "Verifica il modello gravimetrico SST tramite la funzione reale calculateExpandedUncertainty utilizzando i parametri ufficiali della bilancia analitica da 200 g (d = 0,1 mg) pubblicati in EURAMET cg-18 Esempio G1: U_gl(W) = 0,27 mg + 7,13×10^-6·R (alpha = 0,00027 g, beta = 7,13e-6). Applicati a un campione SST realistico a bassa concentrazione (20 mg/L su 1000 mL, CV = 1,0%), il contributo della bilancia (u_Wnet = 0,955%) incide in modo significativo sull'incertezza estesa finale (2,77%).",
         type: 'sst-analysis',
         inputs: {
@@ -215,6 +224,7 @@ const VALIDATION_TEST_CASES = [
         category: "Taratura",
         sourceType: "synthetic",
         reference: "Caso sintetico di verifica interna (Fattore di Risposta + ICV)",
+        excelSheet: '10_Sint_FattRisp',
         description: "Verifica il calcolo dell'incertezza di taratura utilizzando il metodo del Fattore di Risposta. Il test controlla se l'applicazione seleziona correttamente il valore maggiore tra l'incertezza derivata dal criterio di accettabilità e quella derivata dal criterio ICV.",
         type: 'response-factor',
         inputs: {
@@ -235,6 +245,7 @@ const VALIDATION_TEST_CASES = [
         category: "Incertezza Estesa",
         sourceType: "synthetic",
         reference: "Caso sintetico di verifica interna (Gravimetria SST)",
+        excelSheet: '11_Sint_SST_500',
         description: "Verifica la logica di calcolo specifica per l'analisi SST, che combina l'incertezza del peso netto (derivata dai parametri della bilancia alpha/beta), l'incertezza del volume (vetreria) e la ripetibilità. Il test simula una pesata e un volume noti per verificare il back-calculation del peso netto e l'aggregazione corretta.",
         type: 'sst-analysis',
         inputs: {
@@ -260,6 +271,7 @@ const VALIDATION_TEST_CASES = [
         category: "Preparazione Campioni",
         sourceType: "synthetic",
         reference: "Caso sintetico di verifica interna (Diluizione Pipetta + Matraccio)",
+        excelSheet: '12_Sint_Diluizione',
         description: "Verifica la propagazione dell'incertezza attraverso un passaggio di diluizione (Pipetta -> Matraccio). Il test calcola l'incertezza composta relativa combinando i contributi della pipetta e del matraccio.",
         type: 'treatment-dilution',
         inputs: {
@@ -283,6 +295,7 @@ const VALIDATION_TEST_CASES = [
         category: "Incertezza Estesa",
         sourceType: "synthetic",
         reference: "Caso sintetico di verifica interna (Welch-Satterthwaite)",
+        excelSheet: '13_Sint_IncEstesa',
         description: "Verifica l'algoritmo di aggregazione finale dell'incertezza (Root Sum Square) e il calcolo dei gradi di libertà effettivi (Welch-Satterthwaite) per determinare il fattore di copertura k.",
         type: 'expanded-uncertainty',
         inputs: {
@@ -307,6 +320,7 @@ const VALIDATION_TEST_CASES = [
         category: "Preparazione Campioni",
         sourceType: "synthetic",
         reference: "Verifica interna a doppio calcolo (actionCalculateSpikeUncertainty: cambio unità mg/L->µg/L, volume intermedio, addSolvent, controlli preparazione/accuratezza)",
+        excelSheet: '14_Matrix_Spike',
         description: "Verifica il flusso completo del Matrix Spike: conversione automatica mg/L -> µg/L, incertezza del materiale di riferimento (U% con k=2 -> U%/200), passaggio 1 a matraccio con 2 prelievi di cui uno a volume intermedio (3 mL tra 1 e 5 mL, scelta conservativa del massimo), passaggio 2 per aggiunta di solvente (Vf = Vi + Va) e controlli automatici di preparazione (< 0,5%) e accuratezza (rapporto <= 2).",
         type: 'matrix-spike',
         inputs: {
@@ -335,6 +349,7 @@ const VALIDATION_TEST_CASES = [
         category: "Preparazione Campioni",
         sourceType: "synthetic",
         reference: "Verifica interna a doppio calcolo (actionCalculateTreatmentChain: Estrazione con 2 aliquote da pipetta + Concentrazione)",
+        excelSheet: '15_Estr_Conc',
         description: "Verifica la propagazione della concentrazione e dell'incertezza in una catena a 2 stadi: Estrazione da matraccio iniziale (500 mL ± 0,25 mL) a volume finale di 10 mL dosato con 2 aliquote di pipetta da 5 mL, seguita da Concentrazione da 100 mL (± 0,1 mL) a 10 mL (± 0,04 mL).",
         type: 'treatment-extraction-concentration',
         inputs: {
@@ -361,6 +376,7 @@ const VALIDATION_TEST_CASES = [
         category: "Taratura",
         sourceType: "synthetic",
         reference: "Verifica interna a doppio calcolo (actionCalculateCalibrationSolutionUncertainty: 2 diluizioni consecutive con cambio unità mg/L->µg/L)",
+        excelSheet: '16_Sol_Taratura',
         description: "Verifica la preparazione di un punto della curva di taratura (100 µg/L) da uno standard madre certificato (100 mg/L, U = 0,8% con k=2) tramite due diluizioni consecutive (10 mL -> 100 mL e 1 mL -> 100 mL), controllando cambio unità, concentrazione finale e incertezza composta.",
         type: 'calibration-solution',
         inputs: {
@@ -388,6 +404,7 @@ const VALIDATION_TEST_CASES = [
         category: "Incertezza Estesa",
         sourceType: "synthetic",
         reference: "Verifica interna a doppio calcolo (findGuaranteedPipetteUncertainty + calculateGuaranteedExpandedUncertainty)",
+        excelSheet: '17_Inc_Garantita',
         description: "Verifica il raggruppamento delle pipette equivalenti (stessi punti di taratura [1, 5, 10] mL, ignorando una terza pipetta non equivalente da 5%), la scelta conservativa del massimo del gruppo su volume intermedio (3 mL -> 1,6%) e l'aggregazione finale con i criteri massimi del metodo (CV% max = 3%, ICV max = 5% rettangolare, materiale di riferimento U% = 1% con k=2, matraccio 100 mL ± 0,1 mL, k = 2).",
         type: 'guaranteed-uncertainty',
         inputs: {
@@ -416,6 +433,7 @@ const VALIDATION_TEST_CASES = [
         category: "Taratura",
         sourceType: "synthetic",
         reference: "Verifica interna a doppio calcolo (actionCalculateRegression: confronto automatico u_retta vs max_rsd_icv / sqrt(3))",
+        excelSheet: '18_Retta_vs_ICV',
         description: "Verifica entrambi i rami della logica di selezione in actionCalculateRegression su una retta a 5 punti (10-50) e campione x_k = 25 (p = 1): con controllo taratura alto (RSD_ICV = 10% -> u_icv = 1,4434 > u_retta = 0,1933) il programma deve selezionare 'Controllo Taratura', mentre con controllo taratura basso (RSD_ICV = 1% -> u_icv = 0,1443 < u_retta = 0,1933) deve mantenere 'Incertezza Taratura'.",
         type: 'regression-icv',
         inputs: {
@@ -442,6 +460,7 @@ const VALIDATION_TEST_CASES = [
         category: "Statistica di Base",
         sourceType: "synthetic",
         reference: "Verifica interna a doppio calcolo (calculateDescriptiveStatistics con nominalValue: Recupero %, CV%, r e r%)",
+        excelSheet: '19_Stat_Recupero',
         description: "Verifica il calcolo completo di Media, CV%, Limite di Ripetibilità assoluto (r) e percentuale (r%) e Recupero % tramite la funzione reale calculateDescriptiveStatistics(data, nominalValue) su 10 repliche (media = 100,0) rispetto a un valore nominale di 105,0 (Recupero atteso = 95,24%).",
         type: 'descriptive-stats-recovery',
         inputs: {
@@ -463,6 +482,7 @@ const VALIDATION_TEST_CASES = [
         category: "Statistica di Base",
         sourceType: "synthetic",
         reference: "Verifica interna a doppio calcolo (calculateSSTConcentrations + calculateDescriptiveStatistics: C = (m1 - m0) * 1000 / V_L)",
+        excelSheet: '20_SST_PesiGrezzi',
         description: "Verifica la conversione reale delle pesate grezze dei filtri SST (m0 filtro vuoto, m1 filtro con residuo in grammi) in concentrazioni mg/L tramite la funzione condivisa calculateSSTConcentrations su 4 repliche filtrate con cilindro da 500 mL (0,5 L), seguita dal calcolo di Media, Deviazione Standard e CV%.",
         type: 'sst-raw-weights',
         inputs: {
