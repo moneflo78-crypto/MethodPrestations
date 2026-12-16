@@ -1,5 +1,5 @@
 // =================================================================================
-// ATLANTE DEI DATI DI TARATURA (Tappa 1: Schedario e Scadenze + Tappa 2: Lettura PDF)
+// ATLANTE DEI DATI DI TARATURA (Tappa 1: Schedario + Tappa 2: PDF + Tappa 3: Sync Librerie)
 // Modulo 100% offline integrato nell'area Librerie di MethodPrestations
 // =================================================================================
 
@@ -90,6 +90,11 @@ function sortAtlasCertificatesDesc(certificates) {
         const aArchived = a.statusOverride === 'archiviato' ? 1 : 0;
         const bArchived = b.statusOverride === 'archiviato' ? 1 : 0;
         if (aArchived !== bArchived) return aArchived - bArchived;
+
+        // Un certificato reale prevale sempre sul segnaposto iniziale 'DA-COMPLETARE' importato dalle librerie
+        const aPlaceholder = a.certificateNumber === 'DA-COMPLETARE' ? 1 : 0;
+        const bPlaceholder = b.certificateNumber === 'DA-COMPLETARE' ? 1 : 0;
+        if (aPlaceholder !== bPlaceholder) return aPlaceholder - bPlaceholder;
 
         const aIssue = a.issueDate || '';
         const bIssue = b.issueDate || '';
@@ -233,6 +238,256 @@ function summarizeCertificateMetrology(category, metrology) {
     }
 }
 
+// =================================================================================
+// MOTORE DI SINCRONIZZAZIONE CONTROLLATA ATLANTE -> LIBRERIE DI CALCOLO (Tappa 3)
+// =================================================================================
+
+const ATLAS_SYNC_TARGETS = {
+    balance: { section: 'balances', label: 'Libreria Bilance' },
+    pipette: { section: 'pipettes', label: 'Libreria Pipette' },
+    glassware: { section: 'glassware', label: 'Libreria Vetreria' }
+};
+
+function numbersPracticallyEqual(a, b, tol = 1e-12) {
+    if (a === b) return true;
+    const na = Number(a);
+    const nb = Number(b);
+    if (!Number.isFinite(na) || !Number.isFinite(nb)) return false;
+    const scale = Math.max(1, Math.abs(na), Math.abs(nb));
+    return Math.abs(na - nb) <= tol * scale;
+}
+
+function buildLibraryEntryFromAtlasCertificate(category, cert) {
+    if (!cert || !cert.metrology || typeof cert.metrology !== 'object') {
+        return { ok: false, entry: null, missingReason: 'Nessun dato metrologico nel certificato attivo.' };
+    }
+    const m = cert.metrology;
+
+    if (category === 'balance') {
+        const minWeight = m.minWeight !== null && m.minWeight !== '' && m.minWeight !== undefined ? Number(m.minWeight) : NaN;
+        const capacity = m.capacity !== null && m.capacity !== '' && m.capacity !== undefined ? Number(m.capacity) : NaN;
+        const alpha = m.alpha !== null && m.alpha !== '' && m.alpha !== undefined ? Number(m.alpha) : NaN;
+        const beta = m.beta !== null && m.beta !== '' && m.beta !== undefined ? Number(m.beta) : NaN;
+        const missing = [];
+        if (!Number.isFinite(minWeight) || minWeight < 0) missing.push('Pesata minima');
+        if (!Number.isFinite(capacity) || capacity <= 0) missing.push('Portata massima');
+        if (!Number.isFinite(alpha) || alpha < 0) missing.push('α_gl');
+        if (!Number.isFinite(beta) || beta < 0) missing.push('β_gl');
+        if (missing.length > 0) {
+            return { ok: false, entry: null, missingReason: `Mancano nel certificato attivo: ${missing.join(', ')}.` };
+        }
+        return { ok: true, entry: { minWeight, capacity, alpha, beta }, missingReason: '' };
+    }
+
+    if (category === 'pipette') {
+        const rawPts = Array.isArray(m.calibrationPoints) ? m.calibrationPoints : [];
+        const validPts = rawPts
+            .map(p => ({ volume: Number(p.volume), U_rel_percent: Number(p.U_rel_percent) }))
+            .filter(p => Number.isFinite(p.volume) && p.volume > 0 && Number.isFinite(p.U_rel_percent) && p.U_rel_percent >= 0)
+            .sort((a, b) => a.volume - b.volume);
+        if (validPts.length === 0) {
+            return { ok: false, entry: null, missingReason: 'Mancano punti di taratura validi (Volume e U rel %) nel certificato attivo.' };
+        }
+        return { ok: true, entry: { calibrationPoints: validPts }, missingReason: '' };
+    }
+
+    if (category === 'glassware') {
+        const volume = m.volume !== null && m.volume !== '' && m.volume !== undefined ? Number(m.volume) : NaN;
+        const uncertainty = m.tolerance !== null && m.tolerance !== '' && m.tolerance !== undefined ? Number(m.tolerance) : NaN;
+        const missing = [];
+        if (!Number.isFinite(volume) || volume <= 0) missing.push('Volume nominale');
+        if (!Number.isFinite(uncertainty) || uncertainty < 0) missing.push('Tolleranza (± mL)');
+        if (missing.length > 0) {
+            return { ok: false, entry: null, missingReason: `Mancano nel certificato attivo: ${missing.join(', ')}.` };
+        }
+        return { ok: true, entry: { volume, uncertainty }, missingReason: '' };
+    }
+
+    return { ok: false, entry: null, missingReason: 'Categoria non collegata alle librerie di calcolo.' };
+}
+
+function findLibraryKeyForAtlasAsset(asset) {
+    const target = ATLAS_SYNC_TARGETS[asset?.category];
+    if (!target) return null;
+    const libObj = appState.libraries?.[target.section];
+    if (!libObj || typeof libObj !== 'object') return null;
+
+    if (asset.linkedLibraryKey && Object.prototype.hasOwnProperty.call(libObj, asset.linkedLibraryKey)) {
+        return asset.linkedLibraryKey;
+    }
+    if (asset.code && Object.prototype.hasOwnProperty.call(libObj, asset.code)) {
+        return asset.code;
+    }
+    const codeNorm = String(asset.code || '').trim().toLowerCase();
+    if (codeNorm) {
+        const ciMatch = Object.keys(libObj).find(k => k.trim().toLowerCase() === codeNorm);
+        if (ciMatch) return ciMatch;
+    }
+    return null;
+}
+
+function areLibraryEntriesEqual(category, currentEntry, proposedEntry) {
+    if (!currentEntry || !proposedEntry) return false;
+    if (category === 'balance') {
+        return numbersPracticallyEqual(currentEntry.minWeight, proposedEntry.minWeight)
+            && numbersPracticallyEqual(currentEntry.capacity, proposedEntry.capacity)
+            && numbersPracticallyEqual(currentEntry.alpha, proposedEntry.alpha)
+            && numbersPracticallyEqual(currentEntry.beta, proposedEntry.beta);
+    }
+    if (category === 'glassware') {
+        return numbersPracticallyEqual(currentEntry.volume, proposedEntry.volume)
+            && numbersPracticallyEqual(currentEntry.uncertainty, proposedEntry.uncertainty);
+    }
+    if (category === 'pipette') {
+        const ptsA = [...(currentEntry.calibrationPoints || [])]
+            .map(p => ({ volume: Number(p.volume), U_rel_percent: Number(p.U_rel_percent) }))
+            .sort((x, y) => x.volume - y.volume);
+        const ptsB = [...(proposedEntry.calibrationPoints || [])]
+            .map(p => ({ volume: Number(p.volume), U_rel_percent: Number(p.U_rel_percent) }))
+            .sort((x, y) => x.volume - y.volume);
+        if (ptsA.length !== ptsB.length) return false;
+        return ptsA.every((pt, i) =>
+            numbersPracticallyEqual(pt.volume, ptsB[i].volume)
+            && numbersPracticallyEqual(pt.U_rel_percent, ptsB[i].U_rel_percent)
+        );
+    }
+    return false;
+}
+
+function evaluateAtlasLibrarySyncStatus(asset, activeCert) {
+    const target = ATLAS_SYNC_TARGETS[asset?.category];
+    if (!target) {
+        return {
+            code: 'not_applicable',
+            label: 'N/A',
+            librarySection: null,
+            libraryLabel: '',
+            matchedKey: null,
+            suggestedKey: '',
+            currentEntry: null,
+            proposedEntry: null,
+            missingReason: ''
+        };
+    }
+
+    const libObj = appState.libraries?.[target.section] || {};
+    const matchedKey = findLibraryKeyForAtlasAsset(asset);
+    const suggestedKey = matchedKey || asset.linkedLibraryKey || asset.code || asset.name || '';
+    const currentEntry = matchedKey ? libObj[matchedKey] : null;
+    const built = buildLibraryEntryFromAtlasCertificate(asset.category, activeCert);
+
+    if (!built.ok) {
+        return {
+            code: 'incomplete',
+            label: 'Dati incompleti per libreria',
+            librarySection: target.section,
+            libraryLabel: target.label,
+            matchedKey,
+            suggestedKey,
+            currentEntry,
+            proposedEntry: null,
+            missingReason: built.missingReason
+        };
+    }
+
+    if (!matchedKey || !currentEntry) {
+        return {
+            code: 'not_in_library',
+            label: 'Non ancora in Libreria',
+            librarySection: target.section,
+            libraryLabel: target.label,
+            matchedKey: null,
+            suggestedKey,
+            currentEntry: null,
+            proposedEntry: built.entry,
+            missingReason: ''
+        };
+    }
+
+    if (areLibraryEntriesEqual(asset.category, currentEntry, built.entry)) {
+        return {
+            code: 'synced',
+            label: `Allineata (${matchedKey})`,
+            librarySection: target.section,
+            libraryLabel: target.label,
+            matchedKey,
+            suggestedKey: matchedKey,
+            currentEntry,
+            proposedEntry: built.entry,
+            missingReason: ''
+        };
+    }
+
+    return {
+        code: 'out_of_sync',
+        label: 'Da aggiornare in Libreria',
+        librarySection: target.section,
+        libraryLabel: target.label,
+        matchedKey,
+        suggestedKey: matchedKey,
+        currentEntry,
+        proposedEntry: built.entry,
+        missingReason: ''
+    };
+}
+
+function renderAtlasSyncBadgeHTML(syncInfo) {
+    if (!syncInfo || syncInfo.code === 'not_applicable') return '';
+    const map = {
+        synced: { cls: 'atlas-sync-synced', text: `Libreria: ${syncInfo.label}` },
+        out_of_sync: { cls: 'atlas-sync-outdated', text: syncInfo.label },
+        not_in_library: { cls: 'atlas-sync-new', text: syncInfo.label },
+        incomplete: { cls: 'atlas-sync-incomplete', text: syncInfo.label }
+    };
+    const cfg = map[syncInfo.code];
+    if (!cfg) return '';
+    const titleAttr = syncInfo.missingReason ? ` title="${escapeHtml(syncInfo.missingReason)}"` : '';
+    return `<div><span class="atlas-sync-pill ${cfg.cls}"${titleAttr}>${escapeHtml(cfg.text)}</span></div>`;
+}
+
+function summarizeLibraryEntryShort(category, entry) {
+    if (!entry) return '(Assente in libreria)';
+    if (category === 'balance') {
+        return `Min: ${entry.minWeight} g | Portata: ${entry.capacity} g | α=${entry.alpha} g | β=${Number(entry.beta).toExponential(2)}`;
+    }
+    if (category === 'pipette') {
+        const pts = Array.isArray(entry.calibrationPoints) ? entry.calibrationPoints : [];
+        return pts.length > 0 ? pts.map(p => `${p.volume} mL (${p.U_rel_percent}%)`).join(', ') : '-';
+    }
+    if (category === 'glassware') {
+        return `${entry.volume} mL | ± ${entry.uncertainty} mL`;
+    }
+    return '-';
+}
+
+function applyAtlasCertificateToLibrary(asset, activeCert, targetKey) {
+    const target = ATLAS_SYNC_TARGETS[asset?.category];
+    if (!target || !targetKey) return { ok: false, error: 'Destinazione libreria non valida.' };
+
+    const built = buildLibraryEntryFromAtlasCertificate(asset.category, activeCert);
+    if (!built.ok) return { ok: false, error: built.missingReason };
+
+    if (!appState.libraries[target.section] || typeof appState.libraries[target.section] !== 'object') {
+        appState.libraries[target.section] = {};
+    }
+
+    const isUpdate = Object.prototype.hasOwnProperty.call(appState.libraries[target.section], targetKey);
+    appState.libraries[target.section][targetKey] = deepCopy(built.entry);
+
+    const nowIso = new Date().toISOString();
+    asset.linkedLibraryKey = targetKey;
+    asset.lastLibrarySync = {
+        syncedAt: nowIso,
+        certId: activeCert.id,
+        certificateNumber: activeCert.certificateNumber || '',
+        targetKey,
+        section: target.section
+    };
+    asset.updatedAt = nowIso;
+
+    return { ok: true, isUpdate, targetKey, libraryLabel: target.label };
+}
+
 function renderCalibrationAtlas() {
     const kpiContainer = document.getElementById('atlas-kpi-container');
     const tableBody = document.getElementById('atlas-assets-table');
@@ -260,11 +515,23 @@ function renderCalibrationAtlas() {
         searchInput.value = appState.ui.atlasSearch || '';
     }
 
-    // Valuta tutti gli asset
+    // Valuta tutti gli asset (scadenza + allineamento con le librerie di calcolo)
     const evaluatedAssets = atlas.assets.map(asset => {
         const evalInfo = evaluateAtlasAssetStatus(asset, warningDays);
-        return { asset, ...evalInfo };
+        const syncInfo = evaluateAtlasLibrarySyncStatus(asset, evalInfo.activeCert);
+        return { asset, ...evalInfo, syncInfo };
     });
+
+    // Aggiorna contatore sul pulsante "Sincronizza Librerie"
+    const syncAllBtn = document.getElementById('btn-atlas-sync-all');
+    if (syncAllBtn) {
+        const pendingSyncCount = evaluatedAssets.filter(({ syncInfo }) =>
+            syncInfo.code === 'out_of_sync' || syncInfo.code === 'not_in_library'
+        ).length;
+        syncAllBtn.textContent = pendingSyncCount > 0
+            ? `Sincronizza Librerie (${pendingSyncCount})`
+            : 'Sincronizza Librerie';
+    }
 
     // Conteggi KPI complessivi
     const counts = { total: evaluatedAssets.length, valid: 0, expiring: 0, expired: 0, none: 0 };
@@ -360,13 +627,18 @@ function renderCalibrationAtlas() {
 
     const expandedId = appState.ui.atlasExpandedAssetId;
 
-    tableBody.innerHTML = filtered.map(({ asset, activeCert, status }) => {
+    tableBody.innerHTML = filtered.map(({ asset, activeCert, status, syncInfo }) => {
         const catCfg = ATLAS_CATEGORIES[asset.category] || ATLAS_CATEGORIES.instrument;
         const catLabel = asset.category === 'instrument' && asset.instrumentType
             ? `${catCfg.shortLabel}: ${asset.instrumentType}`
             : catCfg.shortLabel;
         const certCount = (asset.certificates || []).length;
         const isExpanded = expandedId === asset.id;
+        const isSyncable = Boolean(ATLAS_SYNC_TARGETS[asset.category]);
+        const syncNeedsAction = syncInfo.code === 'out_of_sync' || syncInfo.code === 'not_in_library';
+        const syncBtnClass = syncNeedsAction
+            ? 'text-xs atlas-btn-sync-pending py-1 px-2 rounded-md'
+            : 'text-xs atlas-btn-sync-row py-1 px-2 rounded-md';
 
         const activeCertSummary = activeCert
             ? `
@@ -379,6 +651,7 @@ function renderCalibrationAtlas() {
         const metrologySummary = activeCert
             ? summarizeCertificateMetrology(asset.category, activeCert.metrology)
             : '-';
+        const syncBadgeHTML = renderAtlasSyncBadgeHTML(syncInfo);
 
         const serialInfo = asset.serialOrLot
             ? `<div class="text-xs text-gray-500">${escapeHtml(catCfg.serialLabel)}: <span class="font-mono">${escapeHtml(asset.serialOrLot)}</span></div>`
@@ -391,6 +664,9 @@ function renderCalibrationAtlas() {
         let historyRowHTML = '';
         if (isExpanded) {
             const sortedCerts = sortAtlasCertificatesDesc(asset.certificates || []);
+            const lastSyncNote = asset.lastLibrarySync?.syncedAt
+                ? `<p class="text-xs text-gray-500 mt-1">Ultimo allineamento libreria: <strong>${escapeHtml(asset.lastLibrarySync.targetKey || '')}</strong> (${formatItalianDate(asset.lastLibrarySync.syncedAt.slice(0, 10))}, cert. ${escapeHtml(asset.lastLibrarySync.certificateNumber || '-')})</p>`
+                : '';
             const certsHTML = sortedCerts.length === 0
                 ? `<p class="text-sm text-gray-500 italic">Nessun certificato presente per questa scheda. Clicca su <strong>+ Aggiungi Certificato</strong> per registrare la prima taratura o il primo certificato CRM.</p>`
                 : `<div class="space-y-2">
@@ -438,10 +714,14 @@ function renderCalibrationAtlas() {
                             <div>
                                 <h4 class="font-semibold text-gray-800 text-sm">Storico Certificati — ${escapeHtml(asset.code)} (${escapeHtml(asset.name)})</h4>
                                 ${asset.notes ? `<p class="text-xs text-gray-600 mt-1">Note scheda: ${escapeHtml(asset.notes)}</p>` : ''}
+                                ${lastSyncNote}
                             </div>
-                            <button type="button" data-atlas-action="add-cert" data-asset-id="${escapeHtml(asset.id)}" class="text-xs bg-green-600 text-white font-semibold py-1 px-3 rounded-md hover:bg-green-700 transition">
-                                + Aggiungi Certificato / Rinnovo
-                            </button>
+                            <div class="flex flex-wrap items-center gap-2">
+                                ${isSyncable ? `<button type="button" data-atlas-action="sync-library" data-asset-id="${escapeHtml(asset.id)}" class="text-xs atlas-btn-sync py-1 px-3 rounded-md">Aggiorna ${escapeHtml(syncInfo.libraryLabel)}</button>` : ''}
+                                <button type="button" data-atlas-action="add-cert" data-asset-id="${escapeHtml(asset.id)}" class="text-xs bg-green-600 text-white font-semibold py-1 px-3 rounded-md hover:bg-green-700 transition">
+                                    + Aggiungi Certificato / Rinnovo
+                                </button>
+                            </div>
                         </div>
                         ${certsHTML}
                     </td>
@@ -459,7 +739,10 @@ function renderCalibrationAtlas() {
                     ${serialInfo}
                 </td>
                 <td class="p-3">${activeCertSummary}</td>
-                <td class="p-3 text-xs font-mono text-gray-700">${escapeHtml(metrologySummary)}</td>
+                <td class="p-3 text-xs font-mono text-gray-700">
+                    <div>${escapeHtml(metrologySummary)}</div>
+                    ${syncBadgeHTML}
+                </td>
                 <td class="p-3">${renderAtlasStatusBadgeHTML(status)}</td>
                 <td class="p-3 text-center font-mono text-sm">
                     <button type="button" data-atlas-action="toggle-history" data-asset-id="${escapeHtml(asset.id)}" class="text-xs bg-indigo-100 text-indigo-800 font-semibold py-1 px-2 rounded-md hover:bg-indigo-200">
@@ -467,6 +750,7 @@ function renderCalibrationAtlas() {
                     </button>
                 </td>
                 <td class="p-3 whitespace-nowrap space-x-1">
+                    ${isSyncable ? `<button type="button" data-atlas-action="sync-library" data-asset-id="${escapeHtml(asset.id)}" class="${syncBtnClass}" title="Confronta e aggiorna ${escapeHtml(syncInfo.libraryLabel)}">Sincronizza</button>` : ''}
                     <button type="button" data-atlas-action="add-cert" data-asset-id="${escapeHtml(asset.id)}" class="text-xs bg-green-100 text-green-800 font-semibold py-1 px-2 rounded-md hover:bg-green-200">+ Cert.</button>
                     <button type="button" data-atlas-action="edit-asset" data-asset-id="${escapeHtml(asset.id)}" class="text-xs bg-yellow-100 text-yellow-800 font-semibold py-1 px-2 rounded-md hover:bg-yellow-200">Modifica</button>
                     <button type="button" data-atlas-action="delete-asset" data-asset-id="${escapeHtml(asset.id)}" class="text-xs bg-red-100 text-red-800 font-semibold py-1 px-2 rounded-md hover:bg-red-200">Rimuovi</button>
@@ -1164,10 +1448,14 @@ async function openAtlasCertificateModal(assetId, certId = null) {
     appState.ui.atlasExpandedAssetId = asset.id;
     updateLibraryRevision();
     render();
+    const postSync = evaluateAtlasLibrarySyncStatus(asset, getActiveAtlasCertificate(asset));
+    const syncHint = (postSync.code === 'out_of_sync' || postSync.code === 'not_in_library')
+        ? ` Usa "Sincronizza" per aggiornare anche ${postSync.libraryLabel}.`
+        : '';
     showToast(
-        existingCert
+        (existingCert
             ? `Certificato "${parsedCertData.certificateNumber}" aggiornato.`
-            : `Certificato "${parsedCertData.certificateNumber}" aggiunto allo storico di ${asset.code}.`,
+            : `Certificato "${parsedCertData.certificateNumber}" aggiunto allo storico di ${asset.code}.`) + syncHint,
         'success'
     );
 }
@@ -1371,6 +1659,7 @@ function actionExportAtlasExcel() {
     const summaryRows = atlas.assets.map(asset => {
         const catCfg = ATLAS_CATEGORIES[asset.category] || ATLAS_CATEGORIES.instrument;
         const { activeCert, status } = evaluateAtlasAssetStatus(asset, warningDays);
+        const syncInfo = evaluateAtlasLibrarySyncStatus(asset, activeCert);
         return {
             'Categoria': asset.category === 'instrument' && asset.instrumentType
                 ? `${catCfg.shortLabel} (${asset.instrumentType})`
@@ -1381,6 +1670,7 @@ function actionExportAtlasExcel() {
             'Modello': asset.model || '',
             'Matricola / Lotto': asset.serialOrLot || '',
             'Stato Scadenza': status.label,
+            'Stato Libreria Calcolo': syncInfo.label,
             'N. Certificato Attivo': activeCert?.certificateNumber || '',
             'Ente / Produttore Cert.': activeCert?.issuer || '',
             'Data Emissione': formatItalianDate(activeCert?.issueDate),
@@ -1779,10 +2069,14 @@ async function openAtlasPdfReviewModal(parsed, matchInfo) {
     appState.ui.atlasExpandedAssetId = savedAsset.id;
     updateLibraryRevision();
     render();
+    const postSync = evaluateAtlasLibrarySyncStatus(savedAsset, getActiveAtlasCertificate(savedAsset));
+    const syncHint = (postSync.code === 'out_of_sync' || postSync.code === 'not_in_library')
+        ? ` Usa "Sincronizza" per aggiornare anche ${postSync.libraryLabel}.`
+        : '';
     showToast(
-        validatedPayload.mode === 'existing'
+        (validatedPayload.mode === 'existing'
             ? `Certificato "${certRecord.certificateNumber}" aggiunto allo storico di "${savedAsset.code}".`
-            : `Nuova scheda "${savedAsset.code}" creata con certificato "${certRecord.certificateNumber}".`,
+            : `Nuova scheda "${savedAsset.code}" creata con certificato "${certRecord.certificateNumber}".`) + syncHint,
         'success'
     );
 }
@@ -1821,6 +2115,340 @@ async function actionImportAtlasFromPdfFile(file) {
     }
 }
 
+// =================================================================================
+// MODALI DI CONFERMA PRIMA / DOPO PER SINCRONIZZAZIONE CON LE LIBRERIE (Tappa 3)
+// =================================================================================
+
+function buildSyncDiffTableHTML(category, currentEntry, proposedEntry) {
+    const rows = [];
+    if (category === 'balance') {
+        const fields = [
+            { label: 'Pesata Minima (g)', oldVal: currentEntry?.minWeight, newVal: proposedEntry.minWeight, fmt: v => `${v} g` },
+            { label: 'Portata Massima (g)', oldVal: currentEntry?.capacity, newVal: proposedEntry.capacity, fmt: v => `${v} g` },
+            { label: 'Coefficiente α_gl (g)', oldVal: currentEntry?.alpha, newVal: proposedEntry.alpha, fmt: v => `${v} g` },
+            { label: 'Coefficiente β_gl', oldVal: currentEntry?.beta, newVal: proposedEntry.beta, fmt: v => Number(v).toExponential(3) }
+        ];
+        fields.forEach(f => {
+            const hasOld = f.oldVal !== null && f.oldVal !== undefined && !isNaN(Number(f.oldVal));
+            const changed = !hasOld || !numbersPracticallyEqual(f.oldVal, f.newVal);
+            rows.push({
+                label: f.label,
+                before: hasOld ? f.fmt(f.oldVal) : '(Assente — nuova voce)',
+                after: f.fmt(f.newVal),
+                changed
+            });
+        });
+    } else if (category === 'glassware') {
+        const fields = [
+            { label: 'Volume Nominale (mL)', oldVal: currentEntry?.volume, newVal: proposedEntry.volume, fmt: v => `${v} mL` },
+            { label: 'Tolleranza (± mL)', oldVal: currentEntry?.uncertainty, newVal: proposedEntry.uncertainty, fmt: v => `± ${v} mL` }
+        ];
+        fields.forEach(f => {
+            const hasOld = f.oldVal !== null && f.oldVal !== undefined && !isNaN(Number(f.oldVal));
+            const changed = !hasOld || !numbersPracticallyEqual(f.oldVal, f.newVal);
+            rows.push({
+                label: f.label,
+                before: hasOld ? f.fmt(f.oldVal) : '(Assente — nuova voce)',
+                after: f.fmt(f.newVal),
+                changed
+            });
+        });
+    } else if (category === 'pipette') {
+        const oldPts = Array.isArray(currentEntry?.calibrationPoints) ? currentEntry.calibrationPoints : [];
+        const newPts = Array.isArray(proposedEntry?.calibrationPoints) ? proposedEntry.calibrationPoints : [];
+        const oldText = oldPts.length > 0 ? oldPts.map(p => `${p.volume} mL → U_rel ${p.U_rel_percent}%`).join('\n') : '(Assente — nuova voce)';
+        const newText = newPts.map(p => `${p.volume} mL → U_rel ${p.U_rel_percent}%`).join('\n');
+        rows.push({
+            label: `Punti di Taratura (${newPts.length})`,
+            before: oldText,
+            after: newText,
+            changed: !areLibraryEntriesEqual('pipette', currentEntry, proposedEntry)
+        });
+    }
+
+    const bodyRows = rows.map(r => `
+        <tr class="${r.changed ? 'atlas-diff-changed' : ''}">
+            <td class="font-medium text-gray-800">${escapeHtml(r.label)}</td>
+            <td class="font-mono text-gray-600" style="white-space: pre-line;">${escapeHtml(r.before)}</td>
+            <td class="font-mono ${r.changed ? 'atlas-diff-new-val' : 'text-gray-700'}" style="white-space: pre-line;">${escapeHtml(r.after)}</td>
+        </tr>
+    `).join('');
+
+    return `
+        <table class="atlas-diff-table">
+            <thead>
+                <tr>
+                    <th>Parametro</th>
+                    <th>Valore attuale in Libreria (Prima)</th>
+                    <th>Nuovo valore dal Certificato Attivo (Dopo)</th>
+                </tr>
+            </thead>
+            <tbody>${bodyRows}</tbody>
+        </table>
+    `;
+}
+
+async function actionSyncAtlasAssetToLibrary(assetId) {
+    const atlas = ensureCalibrationAtlas();
+    const asset = atlas.assets.find(a => a.id === assetId);
+    if (!asset) return;
+
+    const target = ATLAS_SYNC_TARGETS[asset.category];
+    if (!target) {
+        showToast('Questa categoria (CRM / Altro Strumento) vive nell\'Atlante e non ha una libreria di calcolo da sovrascrivere.', 'info');
+        return;
+    }
+
+    const { activeCert, status } = evaluateAtlasAssetStatus(asset, atlas.expiryWarningDays);
+    if (!activeCert) {
+        showToast(`Aggiungi prima un certificato alla scheda "${asset.code}" per poter aggiornare ${target.label}.`, 'warning');
+        return;
+    }
+
+    const syncInfo = evaluateAtlasLibrarySyncStatus(asset, activeCert);
+    if (syncInfo.code === 'incomplete') {
+        showToast(`Impossibile sincronizzare "${asset.code}": ${syncInfo.missingReason}`, 'warning');
+        return;
+    }
+
+    const libObj = appState.libraries?.[target.section] || {};
+    const existingKeys = Object.keys(libObj).sort((a, b) => a.localeCompare(b, 'it'));
+    const hasExistingKeys = existingKeys.length > 0;
+    const defaultMode = syncInfo.matchedKey ? 'existing' : 'new';
+    const isRiskyCert = status.code === 'expired' || activeCert.statusOverride === 'fuori_servizio';
+
+    const existingOptions = hasExistingKeys
+        ? existingKeys.map(k => `<option value="${escapeHtml(k)}" ${k === syncInfo.matchedKey ? 'selected' : ''}>${escapeHtml(k)}</option>`).join('')
+        : '<option value="">Nessuna voce presente nella libreria</option>';
+
+    const initialCurrentEntry = defaultMode === 'existing' ? libObj[syncInfo.matchedKey] : null;
+    const riskBanner = isRiskyCert
+        ? `<div class="atlas-sync-danger-banner"><strong>Attenzione — Certificato ${escapeHtml(status.label)}:</strong> prima di applicare questi parametri a ${escapeHtml(target.label)}, verifica che lo strumento sia idoneo all'uso.</div>`
+        : '';
+    const syncedBanner = syncInfo.code === 'synced'
+        ? `<div class="atlas-pdf-banner atlas-pdf-banner-ok"><strong>Già allineata:</strong> i valori in ${escapeHtml(target.label)} per <span class="font-mono">${escapeHtml(syncInfo.matchedKey)}</span> coincidono già con il certificato attivo. Puoi comunque collegare o creare un'altra voce qui sotto.</div>`
+        : '';
+
+    const bodyHTML = `
+        <div class="space-y-4">
+            <div class="p-3 bg-gray-50 rounded-md border border-gray-200 text-xs text-gray-700 space-y-1">
+                <div><strong>Scheda Atlante:</strong> ${escapeHtml(asset.code)} — ${escapeHtml(asset.name)}</div>
+                <div><strong>Certificato attivo:</strong> <span class="font-mono font-semibold">${escapeHtml(activeCert.certificateNumber || '(Senza numero)')}</span> &nbsp;|&nbsp; Emissione: ${formatItalianDate(activeCert.issueDate)} &nbsp;|&nbsp; Scadenza: ${formatItalianDate(activeCert.expiryDate)} &nbsp;|&nbsp; ${renderAtlasStatusBadgeHTML(status)}</div>
+            </div>
+            ${riskBanner}
+            ${syncedBanner}
+            <div class="atlas-pdf-mode-box space-y-3">
+                <div class="text-xs font-semibold text-gray-700 uppercase">Voce di destinazione in ${escapeHtml(target.label)}</div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <label class="flex items-start space-x-2 text-sm text-gray-800 cursor-pointer ${hasExistingKeys ? '' : 'opacity-50'}">
+                        <input type="radio" name="atlas-sync-mode" value="existing" ${defaultMode === 'existing' ? 'checked' : ''} ${hasExistingKeys ? '' : 'disabled'} class="mt-1">
+                        <span><strong>Aggiorna una voce esistente</strong><br><span class="text-xs text-gray-600">Sostituisce i parametri nella voce scelta della libreria.</span></span>
+                    </label>
+                    <label class="flex items-start space-x-2 text-sm text-gray-800 cursor-pointer">
+                        <input type="radio" name="atlas-sync-mode" value="new" ${defaultMode === 'new' ? 'checked' : ''} class="mt-1">
+                        <span><strong>Crea una nuova voce in libreria</strong><br><span class="text-xs text-gray-600">Aggiunge questo strumento come nuova opzione nei calcoli.</span></span>
+                    </label>
+                </div>
+                <div id="atlas-sync-existing-wrap" class="${defaultMode === 'existing' ? '' : 'hidden'}">
+                    <label for="atlas-sync-existing-key" class="block text-xs font-medium text-gray-700">Voce esistente da aggiornare</label>
+                    <select id="atlas-sync-existing-key" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white">
+                        ${existingOptions}
+                    </select>
+                </div>
+                <div id="atlas-sync-new-wrap" class="${defaultMode === 'new' ? '' : 'hidden'}">
+                    <label for="atlas-sync-new-key" class="block text-xs font-medium text-gray-700">Nome / Codice nuova voce in ${escapeHtml(target.label)}</label>
+                    <input type="text" id="atlas-sync-new-key" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${escapeHtml(syncInfo.suggestedKey)}">
+                </div>
+            </div>
+            <div>
+                <h4 class="text-xs font-semibold text-gray-700 uppercase mb-2">Confronto Prima / Dopo (le righe gialle cambiano)</h4>
+                <div id="atlas-sync-diff-wrapper">
+                    ${buildSyncDiffTableHTML(asset.category, initialCurrentEntry, syncInfo.proposedEntry)}
+                </div>
+            </div>
+        </div>
+    `;
+
+    let chosenTargetKey = null;
+
+    const confirmed = await formModal.show({
+        title: `Sincronizza con ${target.label} — ${asset.code}`,
+        bodyHTML,
+        wide: true,
+        onOpen: (modalBody) => {
+            const radios = modalBody.querySelectorAll('input[name="atlas-sync-mode"]');
+            const existingWrap = modalBody.querySelector('#atlas-sync-existing-wrap');
+            const newWrap = modalBody.querySelector('#atlas-sync-new-wrap');
+            const existingSelect = modalBody.querySelector('#atlas-sync-existing-key');
+            const newInput = modalBody.querySelector('#atlas-sync-new-key');
+            const diffWrapper = modalBody.querySelector('#atlas-sync-diff-wrapper');
+
+            const refreshDiff = () => {
+                const mode = modalBody.querySelector('input[name="atlas-sync-mode"]:checked')?.value || 'new';
+                if (existingWrap) existingWrap.classList.toggle('hidden', mode !== 'existing');
+                if (newWrap) newWrap.classList.toggle('hidden', mode !== 'new');
+                const key = mode === 'existing' ? existingSelect?.value : newInput?.value.trim();
+                const current = key && Object.prototype.hasOwnProperty.call(libObj, key) ? libObj[key] : null;
+                if (diffWrapper) {
+                    diffWrapper.innerHTML = buildSyncDiffTableHTML(asset.category, current, syncInfo.proposedEntry);
+                }
+            };
+
+            radios.forEach(r => r.addEventListener('change', refreshDiff));
+            if (existingSelect) existingSelect.addEventListener('change', refreshDiff);
+            if (newInput) newInput.addEventListener('input', refreshDiff);
+        },
+        onConfirmValidate: (modalBody) => {
+            const mode = modalBody.querySelector('input[name="atlas-sync-mode"]:checked')?.value || 'new';
+            if (mode === 'existing') {
+                const key = modalBody.querySelector('#atlas-sync-existing-key')?.value;
+                if (!key) {
+                    showToast('Seleziona una voce esistente da aggiornare.', 'warning');
+                    return false;
+                }
+                chosenTargetKey = key;
+                return true;
+            }
+            const newKey = modalBody.querySelector('#atlas-sync-new-key')?.value.trim();
+            if (!newKey) {
+                showToast('Inserisci il nome/codice per la nuova voce in libreria.', 'warning');
+                return false;
+            }
+            chosenTargetKey = newKey;
+            return true;
+        },
+        buttons: [
+            { text: 'Annulla', isConfirm: false, class: secondaryBtnClass },
+            { text: 'Applica alla Libreria', isConfirm: true, class: primaryBtnClass }
+        ]
+    });
+
+    if (!confirmed || !chosenTargetKey) return;
+
+    const result = applyAtlasCertificateToLibrary(asset, activeCert, chosenTargetKey);
+    if (!result.ok) {
+        showToast(result.error || 'Errore durante la sincronizzazione.', 'error');
+        return;
+    }
+
+    setDirty();
+    updateLibraryRevision();
+    render();
+    showToast(
+        result.isUpdate
+            ? `${result.libraryLabel} aggiornata per "${result.targetKey}" dal certificato ${activeCert.certificateNumber}.`
+            : `Nuova voce "${result.targetKey}" aggiunta in ${result.libraryLabel} dal certificato ${activeCert.certificateNumber}.`,
+        'success'
+    );
+}
+
+async function actionSyncAllAtlasToLibraries() {
+    const atlas = ensureCalibrationAtlas();
+    const warningDays = atlas.expiryWarningDays;
+
+    const candidates = atlas.assets.map(asset => {
+        const { activeCert, status } = evaluateAtlasAssetStatus(asset, warningDays);
+        const syncInfo = evaluateAtlasLibrarySyncStatus(asset, activeCert);
+        return { asset, activeCert, status, syncInfo };
+    }).filter(item => item.syncInfo.code === 'out_of_sync' || item.syncInfo.code === 'not_in_library');
+
+    if (candidates.length === 0) {
+        showToast('Tutte le bilance, pipette e vetrerie con certificato completo nell\'Atlante sono già allineate alle Librerie di calcolo.', 'info');
+        return;
+    }
+
+    const rowsHTML = candidates.map(item => {
+        const isRisky = item.status.code === 'expired' || item.activeCert?.statusOverride === 'fuori_servizio';
+        const actionBadge = item.syncInfo.code === 'out_of_sync'
+            ? '<span class="atlas-sync-pill atlas-sync-outdated">Aggiorna esistente</span>'
+            : '<span class="atlas-sync-pill atlas-sync-new">Crea nuova voce</span>';
+        const beforeSummary = summarizeLibraryEntryShort(item.asset.category, item.syncInfo.currentEntry);
+        const afterSummary = summarizeLibraryEntryShort(item.asset.category, item.syncInfo.proposedEntry);
+        return `
+            <tr class="${isRisky ? '' : 'atlas-diff-changed'}">
+                <td class="text-center">
+                    <input type="checkbox" class="atlas-batch-sync-cb h-4 w-4" value="${escapeHtml(item.asset.id)}" ${isRisky ? '' : 'checked'}>
+                </td>
+                <td>
+                    <div class="font-semibold text-gray-900">${escapeHtml(item.syncInfo.suggestedKey)}</div>
+                    <div class="text-xs text-gray-600">${escapeHtml(item.syncInfo.libraryLabel)}</div>
+                    <div>${actionBadge}</div>
+                    ${isRisky ? `<div class="mt-1">${renderAtlasStatusBadgeHTML(item.status)}</div>` : ''}
+                </td>
+                <td class="text-xs font-mono text-gray-700">
+                    <div><strong>Cert.:</strong> ${escapeHtml(item.activeCert?.certificateNumber || '-')}</div>
+                    <div class="text-gray-500 mt-1"><strong>Prima:</strong> ${escapeHtml(beforeSummary)}</div>
+                    <div class="atlas-diff-new-val mt-1"><strong>Dopo:</strong> ${escapeHtml(afterSummary)}</div>
+                </td>
+            </tr>
+        `;
+    }).join('');
+
+    const bodyHTML = `
+        <div class="space-y-3">
+            <p class="text-sm text-gray-700">
+                Sono state trovate <strong>${candidates.length}</strong> ${candidates.length === 1 ? 'scheda pronta' : 'schede pronte'} per aggiornare le Librerie di calcolo.
+                Spunta solo gli elementi che vuoi applicare (eventuali certificati scaduti o fuori servizio restano deselezionati per sicurezza).
+            </p>
+            <div class="overflow-x-auto">
+                <table class="atlas-diff-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 2.2rem;" class="text-center">Sì</th>
+                            <th>Voce Libreria</th>
+                            <th>Confronto Parametri (Prima &rarr; Dopo)</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rowsHTML}</tbody>
+                </table>
+            </div>
+        </div>
+    `;
+
+    let selectedIds = [];
+    const confirmed = await formModal.show({
+        title: `Sincronizza Librerie di Calcolo (${candidates.length})`,
+        bodyHTML,
+        wide: true,
+        onConfirmValidate: (modalBody) => {
+            selectedIds = Array.from(modalBody.querySelectorAll('.atlas-batch-sync-cb:checked')).map(cb => cb.value);
+            if (selectedIds.length === 0) {
+                showToast('Seleziona almeno una scheda da sincronizzare oppure clicca Annulla.', 'warning');
+                return false;
+            }
+            return true;
+        },
+        buttons: [
+            { text: 'Annulla', isConfirm: false, class: secondaryBtnClass },
+            { text: 'Applica Selezionati', isConfirm: true, class: primaryBtnClass }
+        ]
+    });
+
+    if (!confirmed || selectedIds.length === 0) return;
+
+    let updatedCount = 0;
+    let createdCount = 0;
+    selectedIds.forEach(assetId => {
+        const cand = candidates.find(c => c.asset.id === assetId);
+        if (!cand) return;
+        const res = applyAtlasCertificateToLibrary(cand.asset, cand.activeCert, cand.syncInfo.suggestedKey);
+        if (res.ok) {
+            if (res.isUpdate) updatedCount += 1;
+            else createdCount += 1;
+        }
+    });
+
+    if (updatedCount + createdCount > 0) {
+        setDirty();
+        updateLibraryRevision();
+        render();
+        const parts = [];
+        if (updatedCount > 0) parts.push(`${updatedCount} aggiornate`);
+        if (createdCount > 0) parts.push(`${createdCount} aggiunte`);
+        showToast(`Sincronizzazione Librerie completata: ${parts.join(', ')}.`, 'success');
+    }
+}
+
 function setupCalibrationAtlasEventListeners() {
     const importPdfBtn = document.getElementById('btn-atlas-import-pdf');
     const pdfFileInput = document.getElementById('atlas-pdf-file-input');
@@ -1843,6 +2471,9 @@ function setupCalibrationAtlasEventListeners() {
 
     const populateBtn = document.getElementById('btn-atlas-populate-libraries');
     if (populateBtn) populateBtn.addEventListener('click', actionPopulateAtlasFromLibraries);
+
+    const syncAllBtn = document.getElementById('btn-atlas-sync-all');
+    if (syncAllBtn) syncAllBtn.addEventListener('click', actionSyncAllAtlasToLibraries);
 
     const exportBtn = document.getElementById('btn-atlas-export-excel');
     if (exportBtn) exportBtn.addEventListener('click', actionExportAtlasExcel);
@@ -1896,6 +2527,8 @@ function setupCalibrationAtlasEventListeners() {
             if (action === 'toggle-history') {
                 appState.ui.atlasExpandedAssetId = (appState.ui.atlasExpandedAssetId === assetId) ? null : assetId;
                 renderCalibrationAtlas();
+            } else if (action === 'sync-library') {
+                actionSyncAtlasAssetToLibrary(assetId);
             } else if (action === 'add-cert') {
                 openAtlasCertificateModal(assetId, null);
             } else if (action === 'edit-cert') {
