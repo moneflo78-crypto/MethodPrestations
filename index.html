@@ -11,6 +11,8 @@
     <script src="lib/jspdf.plugin.autotable.min.js"></script>
     <script src="lib/xlsx.full.min.js"></script>
     <script src="lib/docx.min.js"></script>
+    <script src="lib/pdf.min.js"></script>
+    <script src="lib/pdf.worker.min.js"></script>
     <!-- Libreria locale per il rendering delle formule matematiche -->
     <script id="MathJax-script" async src="lib/mathjax-tex-mml-svg.js"></script>
     <link rel="stylesheet" href="style.css">
@@ -443,6 +445,8 @@
                                 <p class="text-sm text-gray-600 mt-1">Schedario digitale con storico dei certificati e semaforo automatico delle scadenze per materiali CRM, pipette, bilance, vetreria e altri strumenti.</p>
                             </div>
                             <div class="flex flex-wrap gap-2">
+                                <button type="button" id="btn-atlas-import-pdf" class="text-sm atlas-btn-pdf py-2 px-3 rounded-lg shadow">Leggi Certificato PDF</button>
+                                <input type="file" id="atlas-pdf-file-input" accept="application/pdf,.pdf" class="hidden">
                                 <button type="button" id="btn-atlas-add-asset" class="text-sm bg-blue-600 text-white font-semibold py-2 px-3 rounded-lg shadow hover:bg-blue-700 transition">+ Nuova Scheda</button>
                                 <button type="button" id="btn-atlas-populate-libraries" class="text-sm bg-indigo-100 text-indigo-800 font-semibold py-2 px-3 rounded-lg hover:bg-indigo-200 transition">Importa da Librerie</button>
                                 <button type="button" id="btn-atlas-export-excel" class="text-sm bg-green-600 text-white font-semibold py-2 px-3 rounded-lg shadow hover:bg-green-700 transition">Esporta Registro Excel</button>
@@ -808,6 +812,7 @@
     <script src="js/render.js"></script>
     <script src="js/calculations.js"></script>
     <script src="js/libraries-and-projects.js"></script>
+    <script src="js/calibration-pdf-reader.js"></script>
     <script src="js/calibration-atlas.js"></script>
     <script src="js/reports.js"></script>
     <script src="js/validation.js"></script>

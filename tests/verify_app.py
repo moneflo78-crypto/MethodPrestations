@@ -95,6 +95,8 @@ def run_checks() -> int:
                     jspdf: typeof window.jspdf !== 'undefined' && typeof window.jspdf.jsPDF === 'function',
                     xlsx: typeof window.XLSX !== 'undefined',
                     docx: typeof window.docx !== 'undefined',
+                    pdfjs: typeof window.pdfjsLib !== 'undefined' && typeof window.pdfjsLib.getDocument === 'function',
+                    pdfjsWorker: typeof globalThis.pdfjsWorker !== 'undefined',
                     tailwindLoaded: getComputedStyle(document.getElementById('file-menu-button')).backgroundColor !== 'rgba(0, 0, 0, 0)'
                 })"""
             )
@@ -438,9 +440,156 @@ def run_checks() -> int:
             assert "CRM-CD-1000" in reloaded_text and "TERM-01" in reloaded_text and "Bilancia_Analitica" in reloaded_text, (
                 "Dati dell'Atlante Tarature non persistiti correttamente in localStorage dopo il ricaricamento."
             )
+
+            # 7g. Lettura offline certificati PDF (Tappa 2): generazione PDF reali locali con jsPDF e test completo
+            def make_pdf_bytes_via_browser(lines: list[str]) -> bytes:
+                b64 = page.evaluate(
+                    """(textLines) => {
+                        const doc = new window.jspdf.jsPDF({ unit: 'pt', format: 'a4' });
+                        doc.setFont('helvetica', 'normal');
+                        doc.setFontSize(11);
+                        let y = 50;
+                        for (const ln of textLines) {
+                            doc.text(String(ln), 40, y);
+                            y += 18;
+                        }
+                        const dataUri = doc.output('datauristring');
+                        return dataUri.split(',')[1];
+                    }""",
+                    lines,
+                )
+                import base64
+                return base64.b64decode(b64)
+
+            import tempfile
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_path = Path(tmpdir)
+                bal_pdf_issue = (today - timedelta(days=3)).strftime("%d/%m/%Y")
+                bal_pdf_exp = (today + timedelta(days=362)).strftime("%d/%m/%Y")
+                bal_pdf = tmp_path / "Certificato_Bilancia_Analitica_2026.pdf"
+                bal_pdf.write_bytes(
+                    make_pdf_bytes_via_browser([
+                        "CENTRO LAT 045 - CERTIFICATO DI TARATURA ACCREDIA",
+                        "Certificato n.: LAT-045-2026-991",
+                        "Ente emittente: Centro LAT 045 Metrologia",
+                        f"Data di taratura: {bal_pdf_issue}",
+                        f"Data di scadenza: {bal_pdf_exp}",
+                        "Strumento: Bilancia Analitica Mettler Toledo XPR205",
+                        "Codice interno: Bilancia_Analitica",
+                        "Matricola: SN-BAL-7788",
+                        "Metodo: EURAMET cg-18",
+                        "Pesata minima: 10 mg",
+                        "Portata massima: 220 g",
+                        "Incertezza globale: Ugl(W) = 0.27 mg + 7.13e-6 R",
+                    ])
+                )
+
+                # Caricamento tramite input PDF della barra principale -> deve abbinare automaticamente Bilancia_Analitica
+                page.set_input_files("#atlas-pdf-file-input", str(bal_pdf))
+                page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=10000)
+                pdf_modal_text = page.locator("#form-modal-body").inner_text()
+                assert "Abbinamento automatico" in pdf_modal_text and "Bilancia_Analitica" in pdf_modal_text, (
+                    f"Abbinamento automatico alla bilancia esistente non rilevato: {pdf_modal_text[:300]}"
+                )
+                assert page.input_value("#atlas-cert-number") == "LAT-045-2026-991", (
+                    f"Numero certificato bilancia non estratto correttamente: {page.input_value('#atlas-cert-number')}"
+                )
+                assert abs(float(page.input_value("#atlas-m-bal-alpha")) - 0.00027) < 1e-9, (
+                    f"Coefficiente alpha bilancia errato: {page.input_value('#atlas-m-bal-alpha')}"
+                )
+                assert abs(float(page.input_value("#atlas-m-bal-beta")) - 7.13e-6) < 1e-10, (
+                    f"Coefficiente beta bilancia errato: {page.input_value('#atlas-m-bal-beta')}"
+                )
+                assert abs(float(page.input_value("#atlas-m-bal-min")) - 0.01) < 1e-9, (
+                    f"Pesata minima bilancia (10 mg -> 0.01 g) errata: {page.input_value('#atlas-m-bal-min')}"
+                )
+                assert abs(float(page.input_value("#atlas-m-bal-cap")) - 220.0) < 1e-6
+                # Supervisione umana: modifica libera della nota prima di salvare
+                page.fill("#atlas-cert-notes", "Verificato da operatore da PDF")
+                page.get_by_role("button", name="Salva nell'Atlante").click()
+                page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+                assert "LAT-045-2026-991" in page.locator("#atlas-assets-table").inner_text(), (
+                    "Certificato bilancia importato da PDF non salvato nell'Atlante."
+                )
+
+                # 7h. Lettura PDF CRM (CoA) -> creazione automatica nuova scheda CRM
+                crm_pdf_issue = (today - timedelta(days=2)).isoformat()
+                crm_pdf_exp = (today + timedelta(days=300)).isoformat()
+                crm_pdf = tmp_path / "CoA_Piombo_1000.pdf"
+                crm_pdf.write_bytes(
+                    make_pdf_bytes_via_browser([
+                        "CERTIFICATE OF ANALYSIS - CERTIFIED REFERENCE MATERIAL (ISO 17034)",
+                        "Certificate No.: COA-PB-2026-07",
+                        "Manufacturer: CPAchem Ltd",
+                        "Product Code: CRM-PB-1000",
+                        "Product Name: Lead Standard 1000 mg/L",
+                        "Lot No.: LOT-PB-8812",
+                        f"Issue Date: {crm_pdf_issue}",
+                        f"Expiry Date: {crm_pdf_exp}",
+                        "Certified Concentration: 1000 +/- 5 mg/L (k = 2)",
+                        "Matrix: HNO3 2% in H2O",
+                    ])
+                )
+                page.set_input_files("#atlas-pdf-file-input", str(crm_pdf))
+                page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=10000)
+                assert page.input_value("#atlas-pdf-category") == "crm", (
+                    f"Categoria CRM non rilevata automaticamente: {page.input_value('#atlas-pdf-category')}"
+                )
+                assert page.input_value("#atlas-pdf-code") == "CRM-PB-1000"
+                assert page.input_value("#atlas-pdf-serial") == "LOT-PB-8812"
+                assert float(page.input_value("#atlas-m-crm-val")) == 1000.0
+                assert float(page.input_value("#atlas-m-crm-unc")) == 5.0
+                assert page.input_value("#atlas-m-crm-unit") == "mg/L"
+                assert "HNO3" in page.input_value("#atlas-m-crm-matrix")
+                page.get_by_role("button", name="Salva nell'Atlante").click()
+                page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+                assert "CRM-PB-1000" in page.locator("#atlas-assets-table").inner_text()
+
+                # 7i. Lettura PDF Pipetta ISO 8655 (3 punti in uL -> mL) e creazione nuova scheda
+                pip_pdf = tmp_path / "Taratura_Pipetta_P1000.pdf"
+                pip_pdf.write_bytes(
+                    make_pdf_bytes_via_browser([
+                        "RAPPORTO DI TARATURA PIPETTA A PISTONE - ISO 8655",
+                        "Rapporto n.: CAL-PIP-2026-11",
+                        "Laboratorio di taratura: Centro LAT 112",
+                        f"Data emissione: {bal_pdf_issue}",
+                        f"Data scadenza: {bal_pdf_exp}",
+                        "Codice strumento: PIP-1000-NEW",
+                        "Costruttore: Eppendorf",
+                        "Modello: Research Plus 100-1000 uL",
+                        "Matricola: EP-55412",
+                        "100 uL   99.7 uL   U_rel = 0.85 %",
+                        "500 uL   499.5 uL  U_rel = 0.45 %",
+                        "1000 uL  999.2 uL  U_rel = 0.30 %",
+                    ])
+                )
+                page.set_input_files("#atlas-pdf-file-input", str(pip_pdf))
+                page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=10000)
+                assert page.input_value("#atlas-pdf-category") == "pipette", (
+                    f"Categoria Pipetta non rilevata: {page.input_value('#atlas-pdf-category')}"
+                )
+                pip_rows_count = page.locator("#atlas-pdf-metrology-wrapper .atlas-pipette-row").count()
+                assert pip_rows_count == 3, f"Attesi 3 punti di taratura pipetta estratti dal PDF, trovati: {pip_rows_count}"
+                page.get_by_role("button", name="Salva nell'Atlante").click()
+                page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+                assert "PIP-1000-NEW" in page.locator("#atlas-assets-table").inner_text()
+
+                # 7j. Gestione trasparente di un PDF scansionato/senza testo (avviso giallo, nessun errore JS)
+                scan_pdf = tmp_path / "Scansione_Senza_Testo.pdf"
+                scan_pdf.write_bytes(make_pdf_bytes_via_browser([]))
+                page.set_input_files("#atlas-pdf-file-input", str(scan_pdf))
+                page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=10000)
+                scan_modal_text = page.locator("#form-modal-body").inner_text()
+                assert "PDF probabilmente scansionato" in scan_modal_text, (
+                    "Avviso per PDF scansionato senza testo non visualizzato."
+                )
+                page.get_by_role("button", name="Annulla").click()
+                page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
             print(
-                f"  OK - Atlante Tarature verificato offline (importazione, storico certificati, semafori, "
-                f"filtri, export {atlas_dl.suggested_filename} e persistenza)."
+                f"  OK - Atlante Tarature (Tappa 1 + Tappa 2 Lettura PDF offline) verificato "
+                f"(importazione, storico, semafori, filtri, export {atlas_dl.suggested_filename}, "
+                f"lettura PDF Bilancia/CRM/Pipetta/Scansione e persistenza)."
             )
 
             # 8. Verifica assenza errori JavaScript e richieste esterne
