@@ -161,12 +161,17 @@ function renderValidationUI() {
                     : 0;
                 const paramsSummary = res.error ? 'Errore' : `${passedParams}/${paramCount} OK`;
 
+                const excelBadge = res.excelSheet
+                    ? `<span class="font-mono text-xs text-indigo-700">${escapeHtml(res.excelSheet)}</span>`
+                    : '-';
+
                 return `
                     <tr class="border-b hover:bg-gray-50">
                         <td class="p-3 text-center font-mono text-xs text-gray-500">${idx + 1}</td>
                         <td class="p-3 font-medium text-gray-800">${escapeHtml(res.testName)}</td>
                         <td class="p-3 text-xs text-gray-600">${escapeHtml(res.category || '-')}</td>
                         <td class="p-3 text-center">${getValidationSourceBadgeHTML(res.sourceType)}</td>
+                        <td class="p-3 text-center">${excelBadge}</td>
                         <td class="p-3 text-xs font-mono text-center text-gray-700">${paramsSummary}</td>
                         <td class="p-3 text-center">
                             <span class="px-2 py-1 text-xs font-semibold rounded-full ${rowBadgeClass}">${rowStatusText}</span>
@@ -190,7 +195,7 @@ function renderValidationUI() {
                         <span class="text-xs opacity-80">Versione v${escapeHtml(suite.appVersion)} • Eseguito il ${escapeHtml(executedAt)}</span>
                     </div>
                     <p class="text-xs opacity-90 mb-4">
-                        Composizione batteria: <strong>${normativeCount}</strong> test da norme/guide pubblicate e <strong>${syntheticCount}</strong> test sintetici interni. Clicca su <em>Dettagli</em> in qualsiasi riga per ispezionare input, confronto e passaggi di calcolo.
+                        Composizione batteria: <strong>${normativeCount}</strong> test da norme/guide pubblicate e <strong>${syntheticCount}</strong> test di verifica interna. Ogni caso dispone di verifica indipendente con formule Excel nel file <strong>VALIDAZIONE_DOPPIO_CALCOLO.xlsx</strong> (scaricabile dal pulsante sopra). Clicca su <em>Dettagli</em> per ispezionare input, confronto e passaggi di calcolo.
                     </p>
                     <div class="overflow-x-auto border rounded-lg bg-white">
                         <table class="w-full text-sm text-left">
@@ -200,6 +205,7 @@ function renderValidationUI() {
                                     <th class="p-3">Test di Validazione</th>
                                     <th class="p-3">Categoria</th>
                                     <th class="p-3 text-center">Origine</th>
+                                    <th class="p-3 text-center">Scheda Excel</th>
                                     <th class="p-3 text-center">Controlli</th>
                                     <th class="p-3 text-center">Esito</th>
                                     <th class="p-3 text-center">Azione</th>
@@ -230,6 +236,9 @@ function renderValidationUI() {
         const referenceHTML = selectedTest.reference
             ? `<p class="text-xs text-gray-500 mt-1"><strong>Riferimento:</strong> ${escapeHtml(selectedTest.reference)}</p>`
             : '';
+        const excelRefHTML = selectedTest.excelSheet
+            ? `<p class="text-xs text-indigo-700 mt-1"><strong>Verifica indipendente Excel:</strong> <span class="font-mono">VALIDAZIONE_DOPPIO_CALCOLO.xlsx</span> → scheda <span class="font-mono font-semibold">${escapeHtml(selectedTest.excelSheet)}</span></p>`
+            : '';
         detailsContainer.innerHTML = `
             <div class="flex flex-wrap items-center gap-1 mb-1">
                 ${categoryBadge}
@@ -238,6 +247,7 @@ function renderValidationUI() {
             </div>
             <p class="text-sm text-gray-600">${escapeHtml(selectedTest.description)}</p>
             ${referenceHTML}
+            ${excelRefHTML}
         `;
         detailsContainer.classList.remove('hidden');
         runBtn.disabled = false;

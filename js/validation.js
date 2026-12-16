@@ -7,6 +7,8 @@
 // --- MODULAR VALIDATION ENGINE ---
 // =================================================================================
 
+const VALIDATION_EXCEL_WORKBOOK_NAME = 'VALIDAZIONE_DOPPIO_CALCOLO.xlsx';
+
 function getValidationExecutor(type) {
     const executors = {
         'regression': executeRegressionValidation,
@@ -44,7 +46,8 @@ function runValidationTestCase(testCase) {
         testName: testCase.name,
         category: testCase.category || 'Generale',
         sourceType: testCase.sourceType || 'synthetic',
-        reference: testCase.reference || ''
+        reference: testCase.reference || '',
+        excelSheet: testCase.excelSheet || ''
     };
     try {
         const result = executor(testCase);
@@ -209,7 +212,7 @@ function exportValidationReportPdf(suiteResult) {
     doc.setFontSize(9);
     doc.setTextColor(60, 60, 60);
     const introLines = doc.splitTextToSize(
-        sanitizePdfText(`La batteria di verifica comprende ${normativeCount} casi tratti da norme/guide pubblicate e ${syntheticCount} casi sintetici interni di controllo. Tutti i test vengono eseguiti utilizzando direttamente le funzioni di calcolo dell'applicazione.`),
+        sanitizePdfText(`La batteria di verifica comprende ${normativeCount} casi tratti da norme/guide pubblicate e ${syntheticCount} casi sintetici interni di controllo. Tutti i test vengono eseguiti utilizzando direttamente le funzioni di calcolo dell'applicazione e sono affiancati dal foglio Excel indipendente di doppio calcolo ${VALIDATION_EXCEL_WORKBOOK_NAME} (una scheda con formule vive per ciascun test).`),
         pageWidth
     );
     doc.text(introLines, 14, yPos);
@@ -226,21 +229,23 @@ function exportValidationReportPdf(suiteResult) {
         sanitizePdfText(res.testName),
         sanitizePdfText(res.category || '-'),
         sanitizePdfText(getValidationSourceLabel(res.sourceType)),
+        sanitizePdfText(res.excelSheet || '-'),
         res.allPassed && !res.error ? 'SUPERATO' : (res.error ? 'ERRORE' : 'FALLITO')
     ]);
 
     doc.autoTable({
         startY: yPos,
-        head: [['#', 'Test di Validazione', 'Categoria', 'Origine', 'Esito']],
+        head: [['#', 'Test di Validazione', 'Categoria', 'Origine', 'Scheda Excel', 'Esito']],
         body: summaryRows,
         theme: 'grid',
-        headStyles: { fillColor: [55, 65, 81], fontSize: 8.5 },
-        styles: { fontSize: 8, cellPadding: 2 },
+        headStyles: { fillColor: [55, 65, 81], fontSize: 8 },
+        styles: { fontSize: 7.5, cellPadding: 1.8 },
         columnStyles: {
             0: { cellWidth: 8, halign: 'center' },
-            2: { cellWidth: 28 },
-            3: { cellWidth: 34 },
-            4: { cellWidth: 22, halign: 'center' }
+            2: { cellWidth: 24 },
+            3: { cellWidth: 28 },
+            4: { cellWidth: 34 },
+            5: { cellWidth: 19, halign: 'center' }
         },
         margin: { left: 14, right: 14 }
     });
@@ -270,6 +275,15 @@ function exportValidationReportPdf(suiteResult) {
         );
         doc.text(metaLines, 14, yPos);
         yPos += (metaLines.length * 4) + 1;
+
+        if (res.excelSheet) {
+            const excelLines = doc.splitTextToSize(
+                sanitizePdfText(`Verifica indipendente Excel: ${VALIDATION_EXCEL_WORKBOOK_NAME} -> scheda ${res.excelSheet}`),
+                pageWidth
+            );
+            doc.text(excelLines, 14, yPos);
+            yPos += (excelLines.length * 4) + 1;
+        }
 
         if (res.passCondition) {
             const condLines = doc.splitTextToSize(sanitizePdfText(`Criterio di accettabilità: ${res.passCondition}`), pageWidth);
@@ -389,16 +403,17 @@ async function exportValidationReportDocx(suiteResult) {
                 new TextRun({ text: `${overallStatus} (${suiteResult.passed}/${suiteResult.total} test superati)`, bold: true })
             ]
         }),
-        new Paragraph(`Composizione batteria: ${normativeCount} test da norme/guide pubblicate e ${syntheticCount} test sintetici interni. Tutti i test eseguono direttamente le funzioni di calcolo reali dell'applicazione.`),
+        new Paragraph(`Composizione batteria: ${normativeCount} test da norme/guide pubblicate e ${syntheticCount} test sintetici interni. Tutti i test eseguono direttamente le funzioni di calcolo reali dell'applicazione e sono affiancati dal foglio Excel indipendente di doppio calcolo ${VALIDATION_EXCEL_WORKBOOK_NAME} (una scheda con formule vive per ciascun test).`),
         new Paragraph(''),
         new Paragraph({ text: '1. Riepilogo Generale della Batteria di Test', heading: HeadingLevel.HEADING_1 }),
         makeTable(
-            ['#', 'Test di Validazione', 'Categoria', 'Origine', 'Esito'],
+            ['#', 'Test di Validazione', 'Categoria', 'Origine', 'Scheda Excel', 'Esito'],
             suiteResult.results.map((res, idx) => [
                 String(idx + 1),
                 res.testName,
                 res.category || '-',
                 getValidationSourceLabel(res.sourceType),
+                res.excelSheet || '-',
                 res.allPassed && !res.error ? 'SUPERATO' : (res.error ? 'ERRORE' : 'FALLITO')
             ])
         ),
@@ -423,6 +438,14 @@ async function exportValidationReportDocx(suiteResult) {
                 new TextRun(res.reference || '-')
             ]
         }));
+        if (res.excelSheet) {
+            children.push(new Paragraph({
+                children: [
+                    new TextRun({ text: 'Verifica indipendente Excel: ', bold: true }),
+                    new TextRun(`${VALIDATION_EXCEL_WORKBOOK_NAME} -> scheda ${res.excelSheet}`)
+                ]
+            }));
+        }
         if (res.passCondition) {
             children.push(new Paragraph({
                 children: [

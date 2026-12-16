@@ -404,6 +404,12 @@ I criteri di accettabilità per il superamento del test sono:
 - **Conformità logica:** I risultati qualitativi o booleani (es. "il test di Shapiro-Wilk indica normalità", "il valore X è un outlier") devono corrispondere esattamente all'atteso.
 - **Verifica Passaggi Intermedi:** Per calcoli complessi (es. Regressione), il sistema verifica non solo il risultato finale ma anche i parametri intermedi (es. pendenza, intercetta) per garantire la correttezza dell'intero algoritmo.
 
+#### Foglio Excel Indipendente di Doppio Calcolo (`VALIDAZIONE_DOPPIO_CALCOLO.xlsx`)
+A supporto di verifiche ispettive e audit di laboratorio, il progetto include il quaderno Excel **`VALIDAZIONE_DOPPIO_CALCOLO.xlsx`** (scaricabile direttamente dalla scheda *Verifica Validazione* dell'applicazione e rigenerabile tramite `tests/generate_validation_excel.py`).
+- Contiene **21 schede**: una scheda indice iniziale (`00_Riepilogo`) con riepilogo automatico collegato tramite formule e collegamenti cliccabili, più **una scheda dedicata per ciascuno dei 20 casi di test** (`01_Eurachem_A5` … `20_SST_PesiGrezzi`), comprendenti sia i 9 casi tratti da norme/guide ufficiali sia gli 11 casi di verifica interna a doppio calcolo.
+- Ogni scheda esegue i passaggi di calcolo passo-passo tramite **formule Excel standard vive** (594 formule complessive), permettendo a qualsiasi operatore o ispettore di cliccare sulle singole celle, ispezionare la formula e confrontare in modo indipendente i risultati con l'applicazione.
+- Il **Verbale di Validazione** (esportato in PDF e Word) richiama esplicitamente per ciascun test il nome del file `VALIDAZIONE_DOPPIO_CALCOLO.xlsx` e della corrispondente scheda di verifica.
+
 #### Casi di Test Implementati (20 casi: 9 da norme/guide ufficiali + 11 di verifica interna)
 
 ##### Casi da norme e guide ufficiali
