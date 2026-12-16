@@ -636,11 +636,116 @@ def run_checks() -> int:
             assert "PIP-1000-NEW" in page.locator("#pipette-library-table").inner_text(), (
                 "PIP-1000-NEW non visibile nella tabella della Libreria Pipette."
             )
+            page.click("#subtab-atlante")
+
+            # 7m. Catalogo Profili di Accettabilità (Tappa 4) + 3° foglio Profili_Criteri nell'export Excel
+            assert "Profili_Criteri" in atlas_sheets, (
+                f"Foglio 'Profili_Criteri' mancante nel Registro Excel dell'Atlante: {atlas_sheets}"
+            )
+            page.click("#btn-atlas-criteria-manager")
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            crit_mgr_text = page.locator("#form-modal-body").inner_text()
+            assert "SNPA 34/2021" in crit_mgr_text and "ISO 8655-2:2022" in crit_mgr_text and "USP <41>" in crit_mgr_text, (
+                "Profili ufficiali predefiniti mancanti nel Catalogo Criteri di Accettabilità."
+            )
+            page.locator("#form-modal-footer").get_by_role("button", name="Chiudi", exact=True).click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
+            # 7n. Verifica Accettabilità VERDE (CONFORME) su CRM-PB-1000 + scaricamento Verbale Conferma Metrologica PDF
+            crm_row = page.locator("#atlas-assets-table tr", has_text="CRM-PB-1000").first
+            crm_row.locator("button[data-atlas-action='verify-cert']").click()
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            crm_eval_text = page.locator("#acc-eval-preview").inner_text()
+            assert "CONFORME (IDONEO)" in crm_eval_text.upper(), (
+                f"Atteso esito CONFORME per CRM-PB-1000 (U_rel 0.5% <= 2%), trovato: {crm_eval_text[:300]}"
+            )
+            page.fill("#acc-verified-by", "Dott.ssa Bianchi (Resp. Qualita)")
+            page.check("#acc-download-pdf")
+            with page.expect_download(timeout=15000) as conf_pdf_dl_info:
+                page.get_by_role("button", name="Salva Conferma Metrologica").click()
+            conf_pdf_dl = conf_pdf_dl_info.value
+            conf_pdf_path = Path(conf_pdf_dl.path())
+            assert conf_pdf_dl.suggested_filename.startswith("Verbale_Conferma_Metrologica_CRM-PB-1000_")
+            assert conf_pdf_path.stat().st_size > 2500, "Verbale Conferma Metrologica PDF troppo piccolo o vuoto."
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+            assert "Accettabilità: Conforme" in page.locator("#atlas-assets-table tr", has_text="CRM-PB-1000").first.inner_text()
+
+            # 7o. Verifica Accettabilità GIALLA (ZONA DI GUARDIA ILAC-G8) e passaggio a VERDE con correzione su TERM-01
+            page.evaluate("""() => {
+                const term = appState.libraries.calibrationAtlas.assets.find(a => a.code === 'TERM-01');
+                const cert = term.certificates[0];
+                cert.metrology.maxError = 0.9;
+                cert.metrology.maxUncertainty = 0.2;
+                cert.metrology.unit = '°C';
+                cert.metrology.usageMode = 'without_correction';
+            }""")
+            page.locator("#atlas-assets-table tr", has_text="TERM-01").first.locator("button[data-atlas-action='verify-cert']").click()
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            guard_text = page.locator("#acc-eval-preview").inner_text()
+            assert "CON RISERVA" in guard_text.upper() and "ZONA DI GUARDIA" in guard_text.upper(), (
+                f"Attesa Zona di Guardia ILAC-G8 (0.9 + 0.2 = 1.1 > 1.0) per TERM-01, trovato: {guard_text[:300]}"
+            )
+            # Cambia modalità in "with_correction": U=0.2 <= 1.0 e TUR=5 >= 3 -> diventa CONFORME
+            page.select_option("#acc-usage-mode", "with_correction")
+            corr_text = page.locator("#acc-eval-preview").inner_text()
+            assert "CONFORME (IDONEO)" in corr_text.upper(), (
+                f"Atteso passaggio a CONFORME con correzione (TUR=5), trovato: {corr_text[:300]}"
+            )
+            # Rimette senza correzione per salvare esito GIALLO (Con riserva) con nota tecnica
+            page.select_option("#acc-usage-mode", "without_correction")
+            page.fill("#acc-verified-by", "Dott.ssa Bianchi")
+            page.fill("#acc-decision-note", "Zona di guardia: uso ammesso applicando correzione del certificato.")
+            page.get_by_role("button", name="Salva Conferma Metrologica").click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+            assert "Accettabilità: Con riserva" in page.locator("#atlas-assets-table tr", has_text="TERM-01").first.inner_text()
+
+            # 7p. Verifica Accettabilità ROSSA (NON CONFORME) su Bilancia USP <41> e verifica ISO 8655-2:2022 Pipetta
+            bal_row_t4 = page.locator("#atlas-assets-table tr", has_text="Bilancia_Analitica").first
+            bal_row_t4.locator("button[data-atlas-action='verify-cert']").click()
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            page.select_option("#acc-profile-select", "prof-bal-usp41")
+            fail_text = page.locator("#acc-eval-preview").inner_text()
+            assert "NON CONFORME" in fail_text.upper(), (
+                f"Atteso esito NON CONFORME su Bilancia_Analitica con USP <41> (0.54% > 0.10%), trovato: {fail_text[:300]}"
+            )
+            page.get_by_role("button", name="Annulla").click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
+            iso_pip_check = page.evaluate("""() => {
+                const prof = getAtlasCriteriaProfileById('prof-pip-iso8655-single');
+                const dummyAsset = { category: 'pipette', code: 'TEST-PIP' };
+                const validCert = {
+                    issueDate: '2026-01-01', expiryDate: '2028-01-01',
+                    metrology: {
+                        nominalVolumeMl: 1.0, channelType: 'single',
+                        calibrationPoints: [
+                            { volume: 0.1, U_rel_percent: 2.0, sysErrorPercent: 4.0, randErrorPercent: 1.5 },
+                            { volume: 1.0, U_rel_percent: 0.5, sysErrorPercent: 0.5, randErrorPercent: 0.2 }
+                        ]
+                    }
+                };
+                const failCert = {
+                    issueDate: '2026-01-01', expiryDate: '2028-01-01',
+                    metrology: {
+                        nominalVolumeMl: 1.0, channelType: 'single',
+                        calibrationPoints: [
+                            { volume: 1.0, U_rel_percent: 0.5, sysErrorPercent: 1.5, randErrorPercent: 0.2 }
+                        ]
+                    }
+                };
+                return {
+                    ok: evaluateCalibrationAcceptability(dummyAsset, validCert, prof).status,
+                    fail: evaluateCalibrationAcceptability(dummyAsset, failCert, prof).status
+                };
+            }""")
+            assert iso_pip_check["ok"] == "conforme" and iso_pip_check["fail"] == "non_conforme", (
+                f"Verifica ISO 8655-2:2022 pipette non coerente: {iso_pip_check}"
+            )
 
             print(
-                f"  OK - Atlante Tarature (Tappa 1 + 2 + 3) verificato offline "
-                f"(importazione, storico, semafori, filtri, export {atlas_dl.suggested_filename}, "
-                f"lettura PDF Bilancia/CRM/Pipetta/Scansione, sincronizzazione controllata Librerie e persistenza)."
+                f"  OK - Atlante Tarature (Tappe 1–4 complete) verificato offline "
+                f"(importazione, storico, semafori, filtri, export {atlas_dl.suggested_filename} [3 fogli], "
+                f"lettura PDF, sync Librerie, Conferma Metrologica ILAC-G8 3 colori, ISO 8655-2 e {conf_pdf_dl.suggested_filename})."
             )
 
             # 8. Verifica assenza errori JavaScript e richieste esterne

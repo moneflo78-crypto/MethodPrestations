@@ -845,7 +845,36 @@ function extractInstrumentMetrology(text, lines) {
         /(?:risoluzione|divisione|resolution|readability)\s*[:\-–]\s*([^\n]{1,40})/i
     ], 40);
 
-    return { range, uncertaintyText, resolution };
+    // Estrazione numerica opzionale per verifica ILAC-G8 (|E|_max + U_max <= EMA)
+    let maxError = null;
+    let maxUncertainty = null;
+    let unit = '';
+
+    const unitPattern = '(°C|C|K|%UR|%RH|pH|hPa|mbar|µS\\/cm|mS\\/cm|s|ms)';
+    if (uncertaintyText) {
+        const uNumMatch = uncertaintyText.match(new RegExp(`(?:±|\\+\\/-)?\\s*(\\d+(?:[.,]\\d+)?)\\s*${unitPattern}?`, 'i'));
+        if (uNumMatch) {
+            maxUncertainty = parseLocaleFloat(uNumMatch[1]);
+            if (uNumMatch[2]) unit = uNumMatch[2] === 'C' ? '°C' : uNumMatch[2];
+        }
+    }
+
+    const errRe = new RegExp(`(?:errore\\s*(?:massimo|max\\.?)|scostamento\\s*(?:massimo|max\\.?)|max(?:imum)?\\s*error|deviation)\\s*[:=\\-–]?\\s*(?:±|\\+\\/-|[+-])?\\s*(\\d+(?:[.,]\\d+)?)\\s*${unitPattern}?`, 'i');
+    for (const line of lines) {
+        const m = line.match(errRe);
+        if (m) {
+            maxError = parseLocaleFloat(m[1]);
+            if (!unit && m[2]) unit = m[2] === 'C' ? '°C' : m[2];
+            break;
+        }
+    }
+
+    if (!unit && range) {
+        const ru = range.match(/(°C|%UR|%RH|pH|hPa|mbar|µS\/cm|mS\/cm)/i);
+        if (ru) unit = ru[1];
+    }
+
+    return { range, uncertaintyText, resolution, maxError, maxUncertainty, unit, usageMode: 'without_correction' };
 }
 
 function extractMetrologyForCategory(category, text, lines) {
