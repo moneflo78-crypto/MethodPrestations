@@ -1545,7 +1545,7 @@ function executeWelchSatterthwaiteValidation(testCase) {
         difference: ws.u_c - exp_uc
     };
 
-    // 2. Gradi di libertà effettivi (troncati per difetto secondo GUM G.4.2)
+    // 2. Gradi di libertà effettivi (troncati per difetto secondo GUM G.4.1, Nota 1)
     const calc_veff_trunc = ws.v_eff_truncated;
     const exp_veff = expectedResults.v_eff;
     const pass_veff = calc_veff_trunc === exp_veff;
@@ -1600,7 +1600,7 @@ function executeWelchSatterthwaiteValidation(testCase) {
             step: "Gradi di Libertà Effettivi (Welch-Satterthwaite)",
             formula: "$$\\nu_{eff} = \\frac{u_c^4}{\\sum \\frac{u_i^4}{\\nu_i}}$$",
             value: `${ws.v_eff.toFixed(2)} -> troncato a ${calc_veff_trunc}`,
-            notes: "Troncamento conservativo per difetto secondo GUM G.4.2 (coincide con v_eff = 16 in GUM H.1.6)"
+            notes: "Troncamento conservativo per difetto secondo GUM G.4.1 (Nota 1), applicato in GUM H.1.6 (v_eff = 16)"
         },
         {
             step: "Fattore di Copertura k (95%)",
