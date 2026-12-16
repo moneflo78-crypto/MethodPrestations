@@ -1,5 +1,5 @@
 // =================================================================================
-// ATLANTE DEI DATI DI TARATURA (Tappa 1: Schedario, Storico Certificati, Scadenze)
+// ATLANTE DEI DATI DI TARATURA (Tappa 1: Schedario e Scadenze + Tappa 2: Lettura PDF)
 // Modulo 100% offline integrato nell'area Librerie di MethodPrestations
 // =================================================================================
 
@@ -336,8 +336,8 @@ function renderCalibrationAtlas() {
             emptyNotice.innerHTML = `
                 <p class="font-semibold text-gray-700 text-base">L'Atlante Tarature è ancora vuoto.</p>
                 <p class="text-sm text-gray-600 mt-1">
-                    Puoi iniziare aggiungendo una nuova scheda con <strong>+ Nuova Scheda</strong>, oppure cliccare su
-                    <strong>Importa da Librerie</strong> per creare automaticamente le schede di bilance, pipette o vetreria già presenti nel programma.
+                    Puoi iniziare leggendo un file con <strong>Leggi Certificato PDF</strong>, aggiungendo manualmente una scheda con <strong>+ Nuova Scheda</strong>,
+                    oppure cliccando su <strong>Importa da Librerie</strong> per creare automaticamente le schede di bilance, pipette o vetreria già presenti nel programma.
                 </p>
             `;
         }
@@ -832,13 +832,44 @@ function buildMetrologyFieldsHTML(category, metrology = {}) {
     }
 }
 
+function buildPdfSummaryBannerHTML(parsed, extraHint = '') {
+    if (!parsed) return '';
+    const pageWord = parsed.pageCount === 1 ? 'pagina' : 'pagine';
+    if (parsed.isLikelyScanned) {
+        return `
+            <div class="atlas-pdf-banner atlas-pdf-banner-warn">
+                <strong>Attenzione — PDF probabilmente scansionato (immagine):</strong>
+                dal file <span class="font-mono">${escapeHtml(parsed.sourceFileName)}</span> (${parsed.pageCount} ${pageWord}) non è stato trovato testo selezionabile.
+                Puoi comunque compilare manualmente i campi qui sotto: il nome del file PDF verrà salvato come riferimento.
+            </div>
+        `;
+    }
+    const chips = (parsed.recognizedFields || []).map(f => `<span class="atlas-pdf-chip">${escapeHtml(f)}</span>`).join('');
+    const count = (parsed.recognizedFields || []).length;
+    return `
+        <div class="atlas-pdf-banner atlas-pdf-banner-ok">
+            <div>
+                <strong>Certificato letto offline:</strong> <span class="font-mono">${escapeHtml(parsed.sourceFileName)}</span>
+                (${parsed.pageCount} ${pageWord}) — <strong>${count}</strong> ${count === 1 ? 'campo riconosciuto' : 'campi riconosciuti'}.
+                ${extraHint ? `<span>${escapeHtml(extraHint)}</span>` : 'Controlla e modifica liberamente i dati prima di salvare.'}
+            </div>
+            ${chips ? `<div class="atlas-pdf-chips">${chips}</div>` : ''}
+        </div>
+    `;
+}
+
 function buildAtlasCertificateFormHTML(asset, cert = null) {
     const statusOverride = cert?.statusOverride || '';
     return `
         <div class="space-y-4">
-            <div class="p-2 bg-gray-100 rounded-md text-xs text-gray-700">
-                Scheda: <strong>${escapeHtml(asset.code)}</strong> — ${escapeHtml(asset.name)}
+            <div class="p-2 bg-gray-100 rounded-md text-xs text-gray-700 flex flex-wrap justify-between items-center gap-2">
+                <div>Scheda: <strong>${escapeHtml(asset.code)}</strong> — ${escapeHtml(asset.name)}</div>
+                <div>
+                    <button type="button" id="btn-atlas-cert-fill-pdf" class="text-xs atlas-btn-pdf-soft py-1 px-2 rounded-md">Compila da PDF</button>
+                    <input type="file" id="atlas-cert-pdf-input" accept="application/pdf,.pdf" class="hidden">
+                </div>
             </div>
+            <div id="atlas-cert-pdf-feedback" class="hidden"></div>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                     <label for="atlas-cert-number" class="block text-sm font-medium text-gray-700">Numero Certificato / Rapporto *</label>
@@ -867,7 +898,9 @@ function buildAtlasCertificateFormHTML(asset, cert = null) {
                     </select>
                 </div>
             </div>
-            ${buildMetrologyFieldsHTML(asset.category, cert?.metrology)}
+            <div id="atlas-cert-metrology-wrapper">
+                ${buildMetrologyFieldsHTML(asset.category, cert?.metrology)}
+            </div>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                     <label for="atlas-cert-file" class="block text-sm font-medium text-gray-700">Nome File PDF di Riferimento (opz.)</label>
@@ -878,13 +911,17 @@ function buildAtlasCertificateFormHTML(asset, cert = null) {
                     <input type="text" id="atlas-cert-notes" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm" value="${escapeHtml(cert?.notes || '')}" placeholder="Es: Taratura accreditata ACCREDIA, esito conforme">
                 </div>
             </div>
+            <details id="atlas-cert-pdf-raw-details" class="hidden border border-gray-200 rounded-md p-2 bg-white">
+                <summary class="cursor-pointer text-xs font-semibold text-gray-700">Visualizza testo estratto dal PDF (per controllo)</summary>
+                <pre id="atlas-cert-pdf-raw-text" class="atlas-pdf-raw-box"></pre>
+            </details>
         </div>
     `;
 }
 
-function attachAtlasCertFormListeners(modalBody) {
-    const addBtn = modalBody.querySelector('#btn-add-atlas-pip-point');
-    const container = modalBody.querySelector('#atlas-pipette-points-container');
+function bindAtlasPipettePointsListeners(containerRoot) {
+    const addBtn = containerRoot.querySelector('#btn-add-atlas-pip-point');
+    const container = containerRoot.querySelector('#atlas-pipette-points-container');
     if (addBtn && container) {
         addBtn.addEventListener('click', () => {
             container.insertAdjacentHTML('beforeend', buildPipettePointRowHTML());
@@ -893,6 +930,70 @@ function attachAtlasCertFormListeners(modalBody) {
             const removeBtn = e.target.closest('.btn-remove-atlas-pip-row');
             if (removeBtn) {
                 removeBtn.closest('.atlas-pipette-row')?.remove();
+            }
+        });
+    }
+}
+
+function attachAtlasCertFormListeners(modalBody, asset = null) {
+    bindAtlasPipettePointsListeners(modalBody);
+
+    const fillPdfBtn = modalBody.querySelector('#btn-atlas-cert-fill-pdf');
+    const pdfInput = modalBody.querySelector('#atlas-cert-pdf-input');
+    const feedbackBox = modalBody.querySelector('#atlas-cert-pdf-feedback');
+    const rawDetails = modalBody.querySelector('#atlas-cert-pdf-raw-details');
+    const rawPre = modalBody.querySelector('#atlas-cert-pdf-raw-text');
+    const metroWrapper = modalBody.querySelector('#atlas-cert-metrology-wrapper');
+
+    if (fillPdfBtn && pdfInput && asset) {
+        fillPdfBtn.addEventListener('click', () => {
+            pdfInput.value = '';
+            pdfInput.click();
+        });
+        pdfInput.addEventListener('change', async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            if (typeof readAndParseCertificatePdf !== 'function') {
+                showToast('Modulo di lettura PDF non disponibile.', 'error');
+                return;
+            }
+            fillPdfBtn.disabled = true;
+            const prevLabel = fillPdfBtn.textContent;
+            fillPdfBtn.textContent = 'Lettura PDF...';
+            try {
+                const parsed = await readAndParseCertificatePdf(file, asset.category);
+                if (parsed.certificateNumber) modalBody.querySelector('#atlas-cert-number').value = parsed.certificateNumber;
+                if (parsed.issuer) modalBody.querySelector('#atlas-cert-issuer').value = parsed.issuer;
+                if (parsed.issueDate) modalBody.querySelector('#atlas-cert-issue').value = parsed.issueDate;
+                if (parsed.expiryDate) modalBody.querySelector('#atlas-cert-expiry').value = parsed.expiryDate;
+                modalBody.querySelector('#atlas-cert-file').value = parsed.sourceFileName || file.name;
+                if (parsed.notes && !modalBody.querySelector('#atlas-cert-notes').value.trim()) {
+                    modalBody.querySelector('#atlas-cert-notes').value = parsed.notes;
+                }
+                if (metroWrapper) {
+                    metroWrapper.innerHTML = buildMetrologyFieldsHTML(asset.category, parsed.metrology);
+                    bindAtlasPipettePointsListeners(metroWrapper);
+                }
+                if (feedbackBox) {
+                    feedbackBox.innerHTML = buildPdfSummaryBannerHTML(parsed);
+                    feedbackBox.classList.remove('hidden');
+                }
+                if (rawDetails && rawPre) {
+                    rawPre.textContent = parsed.rawText || '(Nessun testo estratto)';
+                    rawDetails.classList.remove('hidden');
+                }
+                showToast(
+                    parsed.isLikelyScanned
+                        ? 'PDF scansionato: nessun testo leggibile, compila manualmente i dati.'
+                        : `Campi compilati da "${file.name}". Controlla prima di salvare.`,
+                    parsed.isLikelyScanned ? 'warning' : 'success'
+                );
+            } catch (err) {
+                console.error('Errore lettura PDF certificato:', err);
+                showToast(`Impossibile leggere il PDF: ${err.message || 'file non valido o protetto.'}`, 'error');
+            } finally {
+                fillPdfBtn.disabled = false;
+                fillPdfBtn.textContent = prevLabel;
             }
         });
     }
@@ -991,7 +1092,7 @@ async function openAtlasCertificateModal(assetId, certId = null) {
         title: existingCert ? `Modifica Certificato (${asset.code})` : `Aggiungi Certificato / Rinnovo (${asset.code})`,
         bodyHTML: buildAtlasCertificateFormHTML(asset, existingCert),
         wide: true,
-        onOpen: attachAtlasCertFormListeners,
+        onOpen: (modalBody) => attachAtlasCertFormListeners(modalBody, asset),
         onConfirmValidate: (modalBody) => {
             const certificateNumber = modalBody.querySelector('#atlas-cert-number').value.trim();
             const issuer = modalBody.querySelector('#atlas-cert-issuer').value.trim();
@@ -1327,7 +1428,416 @@ function actionExportAtlasExcel() {
     showToast('Registro Excel dell\'Atlante Tarature esportato con successo.', 'success');
 }
 
+// =================================================================================
+// IMPORTAZIONE GUIDATA DA CERTIFICATO PDF OFFLINE (Tappa 2: Anteprima Modificabile)
+// =================================================================================
+
+function buildAtlasPdfReviewHTML(parsed, assets, matchInfo) {
+    const hasAssets = Array.isArray(assets) && assets.length > 0;
+    const defaultMode = matchInfo ? 'existing' : 'new';
+    const initialCategory = (defaultMode === 'existing' && matchInfo?.asset?.category)
+        ? matchInfo.asset.category
+        : (parsed.category || 'instrument');
+    const initialMetrology = (initialCategory === parsed.category)
+        ? parsed.metrology
+        : extractMetrologyForCategory(initialCategory, parsed.plainText || '', parsed.lines || []);
+
+    const catCfg = ATLAS_CATEGORIES[initialCategory] || ATLAS_CATEGORIES.instrument;
+    const categoryOptions = Object.entries(ATLAS_CATEGORIES).map(([key, cfg]) =>
+        `<option value="${key}" ${key === initialCategory ? 'selected' : ''}>${escapeHtml(cfg.label)}</option>`
+    ).join('');
+
+    const existingOptions = hasAssets
+        ? assets.map(a => {
+            const cLabel = ATLAS_CATEGORIES[a.category]?.shortLabel || a.category;
+            const selected = matchInfo && matchInfo.asset.id === a.id ? 'selected' : '';
+            return `<option value="${escapeHtml(a.id)}" ${selected}>[${escapeHtml(cLabel)}] ${escapeHtml(a.code)} — ${escapeHtml(a.name)}</option>`;
+        }).join('')
+        : '<option value="">Nessuna scheda ancora presente nell\'Atlante</option>';
+
+    const confHint = parsed.isLikelyScanned
+        ? ''
+        : `Categoria rilevata: ${ATLAS_CATEGORIES[parsed.detectedCategory]?.shortLabel || parsed.detectedCategory} (affidabilità ${parsed.detectionConfidence}). Controlla e correggi prima di salvare.`;
+
+    return `
+        <div class="space-y-4">
+            <div id="atlas-pdf-review-banner">
+                ${buildPdfSummaryBannerHTML(parsed, confHint)}
+            </div>
+
+            <!-- Scelta destinazione: rinnovo scheda esistente oppure nuova scheda -->
+            <div class="atlas-pdf-mode-box space-y-3">
+                <div class="text-xs font-semibold text-gray-700 uppercase">Dove vuoi salvare questo certificato?</div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <label class="flex items-start space-x-2 text-sm text-gray-800 cursor-pointer ${hasAssets ? '' : 'opacity-50'}">
+                        <input type="radio" name="atlas-pdf-mode" value="existing" ${defaultMode === 'existing' ? 'checked' : ''} ${hasAssets ? '' : 'disabled'} class="mt-1">
+                        <span><strong>Aggiungi a una scheda esistente</strong><br><span class="text-xs text-gray-600">Ideale per rinnovi di taratura o nuovi lotti di uno strumento/CRM già registrato.</span></span>
+                    </label>
+                    <label class="flex items-start space-x-2 text-sm text-gray-800 cursor-pointer">
+                        <input type="radio" name="atlas-pdf-mode" value="new" ${defaultMode === 'new' ? 'checked' : ''} class="mt-1">
+                        <span><strong>Crea una nuova scheda nell'Atlante</strong><br><span class="text-xs text-gray-600">Crea subito la scheda dello strumento/materiale con questo primo certificato.</span></span>
+                    </label>
+                </div>
+
+                <div id="atlas-pdf-existing-section" class="${defaultMode === 'existing' ? '' : 'hidden'}">
+                    <label for="atlas-pdf-target-asset" class="block text-xs font-medium text-gray-700">Scheda di destinazione</label>
+                    <select id="atlas-pdf-target-asset" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white">
+                        ${existingOptions}
+                    </select>
+                    ${matchInfo ? `<div class="atlas-pdf-match-note"><strong>Abbinamento automatico:</strong> ${escapeHtml(matchInfo.reason)}. Puoi cambiare scheda dal menu qui sopra.</div>` : ''}
+                </div>
+
+                <div id="atlas-pdf-new-section" class="${defaultMode === 'new' ? '' : 'hidden'} space-y-3 pt-3 border-t border-gray-200">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <label for="atlas-pdf-category" class="block text-xs font-medium text-gray-700">Categoria *</label>
+                            <select id="atlas-pdf-category" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white">
+                                ${categoryOptions}
+                            </select>
+                        </div>
+                        <div id="atlas-pdf-inst-type-wrap" class="${initialCategory === 'instrument' ? '' : 'hidden'}">
+                            <label for="atlas-pdf-inst-type" class="block text-xs font-medium text-gray-700">Tipo di Strumento</label>
+                            <input type="text" id="atlas-pdf-inst-type" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${escapeHtml(parsed.instrumentType || '')}" placeholder="Es: Termometro, Igrometro, pHmetro">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <label id="atlas-pdf-label-code" for="atlas-pdf-code" class="block text-xs font-medium text-gray-700">${escapeHtml(catCfg.codeLabel)} *</label>
+                            <input type="text" id="atlas-pdf-code" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${escapeHtml(parsed.code || '')}" placeholder="${escapeHtml(catCfg.codePlaceholder)}">
+                        </div>
+                        <div>
+                            <label for="atlas-pdf-name" class="block text-xs font-medium text-gray-700">Descrizione / Nome *</label>
+                            <input type="text" id="atlas-pdf-name" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${escapeHtml(parsed.name || '')}" placeholder="${escapeHtml(catCfg.namePlaceholder)}">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div>
+                            <label for="atlas-pdf-manufacturer" class="block text-xs font-medium text-gray-700">Produttore / Marca</label>
+                            <input type="text" id="atlas-pdf-manufacturer" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${escapeHtml(parsed.manufacturer || '')}" placeholder="Es: Mettler, Eppendorf, CPAchem">
+                        </div>
+                        <div>
+                            <label for="atlas-pdf-model" class="block text-xs font-medium text-gray-700">Modello / Linea</label>
+                            <input type="text" id="atlas-pdf-model" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${escapeHtml(parsed.model || '')}" placeholder="Es: Research Plus / XPR205">
+                        </div>
+                        <div>
+                            <label id="atlas-pdf-label-serial" for="atlas-pdf-serial" class="block text-xs font-medium text-gray-700">${escapeHtml(catCfg.serialLabel)}</label>
+                            <input type="text" id="atlas-pdf-serial" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${escapeHtml(parsed.serialOrLot || '')}" placeholder="Es: SN-12345 o Lotto L2026A">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Dati del Certificato (100% modificabili prima del salvataggio) -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label for="atlas-cert-number" class="block text-sm font-medium text-gray-700">Numero Certificato / Rapporto *</label>
+                    <input type="text" id="atlas-cert-number" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm" value="${escapeHtml(parsed.certificateNumber || '')}" placeholder="Es: LAT 045 / 2026-0142">
+                </div>
+                <div>
+                    <label for="atlas-cert-issuer" class="block text-sm font-medium text-gray-700">Ente Emittente / Produttore</label>
+                    <input type="text" id="atlas-cert-issuer" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm" value="${escapeHtml(parsed.issuer || '')}" placeholder="Es: Centro LAT ACCREDIA / Produttore CRM">
+                </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                    <label for="atlas-cert-issue" class="block text-sm font-medium text-gray-700">Data Emissione *</label>
+                    <input type="date" id="atlas-cert-issue" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm" value="${escapeHtml(parsed.issueDate || '')}">
+                </div>
+                <div>
+                    <label for="atlas-cert-expiry" class="block text-sm font-medium text-gray-700">Data Scadenza</label>
+                    <input type="date" id="atlas-cert-expiry" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm" value="${escapeHtml(parsed.expiryDate || '')}">
+                </div>
+                <div>
+                    <label for="atlas-cert-override" class="block text-sm font-medium text-gray-700">Stato Speciale (opz.)</label>
+                    <select id="atlas-cert-override" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm">
+                        <option value="" selected>Automatico (da data scadenza)</option>
+                        <option value="fuori_servizio">Fuori servizio</option>
+                        <option value="archiviato">Archiviato (storico)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div id="atlas-pdf-metrology-wrapper">
+                ${buildMetrologyFieldsHTML(initialCategory, initialMetrology)}
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label for="atlas-cert-file" class="block text-sm font-medium text-gray-700">Nome File PDF di Riferimento</label>
+                    <input type="text" id="atlas-cert-file" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm" value="${escapeHtml(parsed.sourceFileName || '')}">
+                </div>
+                <div>
+                    <label for="atlas-cert-notes" class="block text-sm font-medium text-gray-700">Note Certificato</label>
+                    <input type="text" id="atlas-cert-notes" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm" value="${escapeHtml(parsed.notes || '')}" placeholder="Es: Estratto da PDF e verificato dall'operatore">
+                </div>
+            </div>
+
+            <details class="border border-gray-200 rounded-md p-2 bg-white">
+                <summary class="cursor-pointer text-xs font-semibold text-gray-700">Visualizza testo estratto dal PDF (per controllo rapido)</summary>
+                <pre class="atlas-pdf-raw-box">${escapeHtml(parsed.rawText || '(Nessun testo estratto)')}</pre>
+            </details>
+        </div>
+    `;
+}
+
+async function openAtlasPdfReviewModal(parsed, matchInfo) {
+    const atlas = ensureCalibrationAtlas();
+    let activeCategory = (matchInfo?.asset?.category) ? matchInfo.asset.category : (parsed.category || 'instrument');
+    let validatedPayload = null;
+
+    const confirmed = await formModal.show({
+        title: `Anteprima Certificato PDF — ${parsed.sourceFileName || 'Documento'}`,
+        bodyHTML: buildAtlasPdfReviewHTML(parsed, atlas.assets, matchInfo),
+        wide: true,
+        onOpen: (modalBody) => {
+            bindAtlasPipettePointsListeners(modalBody);
+
+            const modeRadios = modalBody.querySelectorAll('input[name="atlas-pdf-mode"]');
+            const existingSec = modalBody.querySelector('#atlas-pdf-existing-section');
+            const newSec = modalBody.querySelector('#atlas-pdf-new-section');
+            const targetSelect = modalBody.querySelector('#atlas-pdf-target-asset');
+            const catSelect = modalBody.querySelector('#atlas-pdf-category');
+            const instWrap = modalBody.querySelector('#atlas-pdf-inst-type-wrap');
+            const codeLabel = modalBody.querySelector('#atlas-pdf-label-code');
+            const codeInput = modalBody.querySelector('#atlas-pdf-code');
+            const nameInput = modalBody.querySelector('#atlas-pdf-name');
+            const serialLabel = modalBody.querySelector('#atlas-pdf-label-serial');
+            const metroWrapper = modalBody.querySelector('#atlas-pdf-metrology-wrapper');
+
+            const refreshMetrologyForCategory = (newCat) => {
+                if (!newCat || newCat === activeCategory) return;
+                activeCategory = newCat;
+                if (metroWrapper && typeof extractMetrologyForCategory === 'function') {
+                    const freshMetro = extractMetrologyForCategory(newCat, parsed.plainText || '', parsed.lines || []);
+                    metroWrapper.innerHTML = buildMetrologyFieldsHTML(newCat, freshMetro);
+                    bindAtlasPipettePointsListeners(metroWrapper);
+                }
+            };
+
+            const syncModeUI = () => {
+                const mode = modalBody.querySelector('input[name="atlas-pdf-mode"]:checked')?.value || 'new';
+                if (existingSec) existingSec.classList.toggle('hidden', mode !== 'existing');
+                if (newSec) newSec.classList.toggle('hidden', mode !== 'new');
+                if (mode === 'existing' && targetSelect) {
+                    const targetAsset = atlas.assets.find(a => a.id === targetSelect.value);
+                    if (targetAsset) refreshMetrologyForCategory(targetAsset.category);
+                } else if (mode === 'new' && catSelect) {
+                    refreshMetrologyForCategory(catSelect.value);
+                }
+            };
+
+            modeRadios.forEach(r => r.addEventListener('change', syncModeUI));
+
+            if (targetSelect) {
+                targetSelect.addEventListener('change', () => {
+                    const targetAsset = atlas.assets.find(a => a.id === targetSelect.value);
+                    if (targetAsset) refreshMetrologyForCategory(targetAsset.category);
+                });
+            }
+
+            if (catSelect) {
+                catSelect.addEventListener('change', () => {
+                    const cat = catSelect.value;
+                    const cfg = ATLAS_CATEGORIES[cat] || ATLAS_CATEGORIES.instrument;
+                    if (codeLabel) codeLabel.textContent = `${cfg.codeLabel} *`;
+                    if (codeInput) codeInput.placeholder = cfg.codePlaceholder;
+                    if (nameInput) nameInput.placeholder = cfg.namePlaceholder;
+                    if (serialLabel) serialLabel.textContent = cfg.serialLabel;
+                    if (instWrap) instWrap.classList.toggle('hidden', cat !== 'instrument');
+                    refreshMetrologyForCategory(cat);
+                });
+            }
+        },
+        onConfirmValidate: (modalBody) => {
+            const mode = modalBody.querySelector('input[name="atlas-pdf-mode"]:checked')?.value || 'new';
+            const certificateNumber = modalBody.querySelector('#atlas-cert-number').value.trim();
+            const issuer = modalBody.querySelector('#atlas-cert-issuer').value.trim();
+            const issueDate = modalBody.querySelector('#atlas-cert-issue').value.trim();
+            const expiryDate = modalBody.querySelector('#atlas-cert-expiry').value.trim();
+            const statusOverride = modalBody.querySelector('#atlas-cert-override').value || null;
+            const sourceFileName = modalBody.querySelector('#atlas-cert-file').value.trim();
+            const notes = modalBody.querySelector('#atlas-cert-notes').value.trim();
+
+            if (!certificateNumber) {
+                showToast('Inserisci il Numero del Certificato prima di salvare.', 'warning');
+                return false;
+            }
+            if (!issueDate) {
+                showToast('Inserisci la Data di Emissione del certificato prima di salvare.', 'warning');
+                return false;
+            }
+            if (expiryDate && expiryDate < issueDate) {
+                showToast('La Data di Scadenza non può essere precedente alla Data di Emissione.', 'warning');
+                return false;
+            }
+
+            let targetAsset = null;
+            let newAssetFields = null;
+            let categoryForMetrology = activeCategory;
+
+            if (mode === 'existing') {
+                const targetId = modalBody.querySelector('#atlas-pdf-target-asset')?.value;
+                targetAsset = atlas.assets.find(a => a.id === targetId) || null;
+                if (!targetAsset) {
+                    showToast('Seleziona una scheda di destinazione valida.', 'warning');
+                    return false;
+                }
+                categoryForMetrology = targetAsset.category;
+            } else {
+                const category = modalBody.querySelector('#atlas-pdf-category').value;
+                const code = modalBody.querySelector('#atlas-pdf-code').value.trim();
+                const name = modalBody.querySelector('#atlas-pdf-name').value.trim();
+                const manufacturer = modalBody.querySelector('#atlas-pdf-manufacturer').value.trim();
+                const model = modalBody.querySelector('#atlas-pdf-model').value.trim();
+                const serialOrLot = modalBody.querySelector('#atlas-pdf-serial').value.trim();
+                const instrumentType = modalBody.querySelector('#atlas-pdf-inst-type')?.value.trim() || '';
+
+                if (!code || !name) {
+                    showToast('Inserisci almeno Codice e Descrizione/Nome per la nuova scheda.', 'warning');
+                    return false;
+                }
+                const duplicate = atlas.assets.some(a => a.category === category && a.code.toLowerCase() === code.toLowerCase());
+                if (duplicate) {
+                    showToast(`Esiste già una scheda con codice "${code}" in questa categoria: seleziona "Aggiungi a una scheda esistente".`, 'warning');
+                    return false;
+                }
+                categoryForMetrology = category;
+                newAssetFields = { category, code, name, manufacturer, model, serialOrLot, instrumentType };
+            }
+
+            const metroResult = readMetrologyFromForm(categoryForMetrology, modalBody);
+            if (metroResult.error) {
+                showToast(metroResult.error, 'warning');
+                return false;
+            }
+
+            validatedPayload = {
+                mode,
+                targetAssetId: targetAsset ? targetAsset.id : null,
+                newAssetFields,
+                certificate: {
+                    certificateNumber,
+                    issuer,
+                    issueDate,
+                    expiryDate,
+                    statusOverride,
+                    sourceFileName,
+                    notes,
+                    metrology: metroResult.metrology
+                }
+            };
+            return true;
+        },
+        buttons: [
+            { text: 'Annulla', isConfirm: false, class: secondaryBtnClass },
+            { text: 'Salva nell\'Atlante', isConfirm: true, class: primaryBtnClass }
+        ]
+    });
+
+    if (!confirmed || !validatedPayload) return;
+
+    const nowIso = new Date().toISOString();
+    const certRecord = {
+        id: generateAtlasId('cert'),
+        ...validatedPayload.certificate,
+        acceptabilityCheck: {
+            status: 'da_verificare',
+            criterionNote: '',
+            checkedAt: null
+        },
+        createdAt: nowIso,
+        updatedAt: nowIso
+    };
+
+    let savedAsset = null;
+    if (validatedPayload.mode === 'existing') {
+        savedAsset = atlas.assets.find(a => a.id === validatedPayload.targetAssetId);
+        if (!savedAsset) return;
+        if (!Array.isArray(savedAsset.certificates)) savedAsset.certificates = [];
+        savedAsset.certificates.push(certRecord);
+        savedAsset.updatedAt = nowIso;
+    } else {
+        const nf = validatedPayload.newAssetFields;
+        savedAsset = {
+            id: generateAtlasId('asset'),
+            category: nf.category,
+            code: nf.code,
+            name: nf.name,
+            manufacturer: nf.manufacturer,
+            model: nf.model,
+            serialOrLot: nf.serialOrLot,
+            instrumentType: nf.category === 'instrument' ? nf.instrumentType : '',
+            linkedLibraryKey: null,
+            notes: `Creata da certificato PDF (${certRecord.sourceFileName || 'documento'}).`,
+            certificates: [certRecord],
+            createdAt: nowIso,
+            updatedAt: nowIso
+        };
+        atlas.assets.push(savedAsset);
+    }
+
+    appState.ui.atlasExpandedAssetId = savedAsset.id;
+    updateLibraryRevision();
+    render();
+    showToast(
+        validatedPayload.mode === 'existing'
+            ? `Certificato "${certRecord.certificateNumber}" aggiunto allo storico di "${savedAsset.code}".`
+            : `Nuova scheda "${savedAsset.code}" creata con certificato "${certRecord.certificateNumber}".`,
+        'success'
+    );
+}
+
+async function actionImportAtlasFromPdfFile(file) {
+    if (!file) return;
+    if (typeof readAndParseCertificatePdf !== 'function') {
+        showToast('Modulo lettore certificati PDF non caricato.', 'error');
+        return;
+    }
+    const importBtn = document.getElementById('btn-atlas-import-pdf');
+    const prevLabel = importBtn ? importBtn.textContent : '';
+    if (importBtn) {
+        importBtn.disabled = true;
+        importBtn.textContent = 'Lettura PDF...';
+    }
+    try {
+        const parsed = await readAndParseCertificatePdf(file);
+        const atlas = ensureCalibrationAtlas();
+        const matchInfo = typeof findMatchingAtlasAsset === 'function'
+            ? findMatchingAtlasAsset(parsed, atlas.assets)
+            : null;
+        if (importBtn) {
+            importBtn.disabled = false;
+            importBtn.textContent = prevLabel;
+        }
+        await openAtlasPdfReviewModal(parsed, matchInfo);
+    } catch (err) {
+        console.error('Errore lettura certificato PDF:', err);
+        showToast(`Impossibile leggere il PDF "${file.name}": ${err.message || 'file non valido o protetto da password.'}`, 'error');
+    } finally {
+        if (importBtn) {
+            importBtn.disabled = false;
+            importBtn.textContent = prevLabel;
+        }
+    }
+}
+
 function setupCalibrationAtlasEventListeners() {
+    const importPdfBtn = document.getElementById('btn-atlas-import-pdf');
+    const pdfFileInput = document.getElementById('atlas-pdf-file-input');
+    if (importPdfBtn && pdfFileInput) {
+        importPdfBtn.addEventListener('click', () => {
+            pdfFileInput.value = '';
+            pdfFileInput.click();
+        });
+        pdfFileInput.addEventListener('change', async (e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+                await actionImportAtlasFromPdfFile(file);
+            }
+            pdfFileInput.value = '';
+        });
+    }
+
     const addAssetBtn = document.getElementById('btn-atlas-add-asset');
     if (addAssetBtn) addAssetBtn.addEventListener('click', actionAddAtlasAsset);
 
