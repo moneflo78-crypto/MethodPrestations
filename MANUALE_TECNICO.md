@@ -496,10 +496,11 @@ Per facilitare la manutenzione e l'aggiunta di futuri casi normativi o calcoli s
 | 5 | `js/calculations.js` | Calcoli di laboratorio: campioni e SST, taratura (retta e fattore di risposta), preparazione/diluizioni/spike, criteri di incertezza garantita e incertezza estesa. |
 | 6 | `js/libraries-and-projects.js` | Gestione archivi (vetreria, pipette, bilance, metodi) e ciclo di vita dei file di progetto (nuovo, apri, salva, duplica, rinomina, recenti). |
 | 7 | `js/calibration-pdf-reader.js` | **Lettore Certificati PDF Offline (Tappa 2):** estrazione testuale 100% locale tramite `lib/pdf.min.js` + `lib/pdf.worker.min.js` (compatibile anche con `file://`), riconoscimento automatico categoria e campi metrologici (CRM, pipette, bilance EURAMET cg-18, vetreria, altri strumenti) e rilevazione PDF scansionati. |
-| 8 | `js/calibration-atlas.js` | **Atlante dei Dati di Taratura (Tappa 1 + Tappa 2 + Tappa 3):** schedario per categoria, storico certificati, semafori scadenze automatici, finestra di anteprima modificabile da PDF con abbinamento automatico, sincronizzazione controllata *Prima/Dopo* (singola e multipla) verso le librerie di calcolo (bilance, pipette, vetreria), importazione da librerie ed esportazione registro Excel offline. |
-| 9 | `js/reports.js` | Generazione dei report singoli e multi-progetto nei formati PDF, Excel e Word. |
-| 10 | `js/validation.js` | Motore della scheda *Verifica Validazione* ed esportazione del Verbale di Validazione in PDF e Word. |
-| 11 | `script.js` | Punto di avvio dell'applicazione (`main()`) e collegamento dei pulsanti ed eventi dell'interfaccia. |
+| 8 | `js/calibration-criteria.js` | **Criteri di Accettabilità e Conferma Metrologica (Tappa 4):** catalogo centrale di Profili di Accettabilità riutilizzabili (con fonte/giustificazione documentale ISO 10012 / ILAC-G8 / SNPA 34/2021 / USP `<41>`), tabelle ufficiali ISO 8655-2:2022 e ISO 1042/4788/648, valutazione automatica **ILAC-G8:09/2019 a 3 colori** (*Conforme / Con riserva / Non conforme*) ed esportazione offline del **Verbale di Conferma Metrologica (PDF)**. |
+| 9 | `js/calibration-atlas.js` | **Atlante dei Dati di Taratura (Tappe 1–4):** schedario per categoria, storico certificati, semafori scadenze e accettabilità, anteprima modificabile da PDF, sincronizzazione controllata *Prima/Dopo* verso le librerie di calcolo ed esportazione registro Excel a 3 fogli offline. |
+| 10 | `js/reports.js` | Generazione dei report singoli e multi-progetto nei formati PDF, Excel e Word. |
+| 11 | `js/validation.js` | Motore della scheda *Verifica Validazione* ed esportazione del Verbale di Validazione in PDF e Word. |
+| 12 | `script.js` | Punto di avvio dell'applicazione (`main()`) e collegamento dei pulsanti ed eventi dell'interfaccia. |
 
 **Note di manutenzione:**
 - Tutti i file della cartella `js/` vengono inclusi automaticamente nella pubblicazione su GitHub Pages (`.github/workflows/pages.yml`) e verificati dal controllore automatico (`.github/workflows/ci-validation.yml`).

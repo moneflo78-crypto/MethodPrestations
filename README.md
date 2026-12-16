@@ -15,7 +15,7 @@ Tutti i calcoli vengono eseguiti direttamente nel browser, in locale, senza invi
 - **Incertezza di preparazione:** preparazione di soluzioni di taratura, *matrix spike* (con supporto a materiale unico, codice prodotto e lotto) e catene di trattamenti (diluizione, estrazione con matraccio o pipetta, concentrazione).
 - **Incertezza di taratura:** metodo della **Retta dei Minimi Quadrati** (regressione lineare multi-punto), metodo del **Fattore di Risposta (RF)** e controllo di taratura (**ICV**).
 - **Incertezza estesa e massima garantita:** combinazione dei contributi con formula di Welch-Satterthwaite e fattore di copertura *k*.
-- **Librerie personalizzabili e Atlante Tarature:** gestione di vetreria, pipette, bilance e metodi/criteri (salvati nel browser ed esportabili/importabili in `.json`), più l'**Atlante dei Dati di Taratura** con lettura offline dei certificati PDF (anteprima modificabile prima del salvataggio), storico certificati, semafori scadenze automatici, sincronizzazione controllata *Prima/Dopo* verso le librerie di calcolo ed esportazione del registro Excel offline.
+- **Librerie personalizzabili e Atlante Tarature:** gestione di vetreria, pipette, bilance e metodi/criteri (salvati nel browser ed esportabili/importabili in `.json`), più l'**Atlante dei Dati di Taratura** completo: lettura offline dei certificati PDF, storico certificati, semafori scadenze, sincronizzazione controllata *Prima/Dopo* verso le librerie di calcolo, catalogo **Profili di Accettabilità** con **Conferma Metrologica ILAC-G8 a 3 colori**, esportazione del **Verbale di Conferma Metrologica (PDF)** e registro Excel offline a 3 fogli.
 - **Reportistica:** report singolo (esteso o compatto) e multiprogetto esportabili in **PDF**, **Excel** e **Word**.
 - **Verifica validazione:** 20 casi di test integrati (9 da norme/guide ufficiali Eurachem QUAM 2012, Unichim 179/1, NIST, JCGM 100 GUM, EURAMET cg-18 + 11 di verifica interna a doppio calcolo) con dettaglio dei passaggi di calcolo, **quaderno Excel indipendente (`VALIDAZIONE_DOPPIO_CALCOLO.xlsx`)** con formule vive per tutti i 20 test ed esportazione Verbale PDF/Word con richiamo diretto alla scheda Excel.
 
@@ -46,7 +46,7 @@ Non è richiesta alcuna installazione. Hai due modi:
 | :--- | :--- |
 | `index.html` | Pagina principale e interfaccia utente dell'applicazione |
 | `script.js` | Punto di avvio dell'applicazione e collegamento dei pulsanti/eventi |
-| `js/` | Moduli JavaScript ordinati per argomento (`validation-cases.js`, `statistics.js`, `state-and-utils.js`, `render.js`, `calculations.js`, `libraries-and-projects.js`, `calibration-pdf-reader.js`, `calibration-atlas.js`, `reports.js`, `validation.js`) |
+| `js/` | Moduli JavaScript ordinati per argomento (`validation-cases.js`, `statistics.js`, `state-and-utils.js`, `render.js`, `calculations.js`, `libraries-and-projects.js`, `calibration-pdf-reader.js`, `calibration-criteria.js`, `calibration-atlas.js`, `reports.js`, `validation.js`) |
 | `style.css` | Stili personalizzati dell'interfaccia e notifiche toast |
 | `lib/` | Librerie locali per funzionamento 100% offline (grafica Tailwind, statistiche, generazione/lettura PDF, Excel, Word e formule MathJax) |
 | `VALIDAZIONE_DOPPIO_CALCOLO.xlsx` | Quaderno Excel indipendente con 21 schede (`00_Riepilogo` + 20 schede con formule vive) richiamato nel Verbale di Validazione |

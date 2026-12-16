@@ -383,6 +383,77 @@ body { font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Sego
     font-size: 0.82rem;
     line-height: 1.4;
 }
+.atlas-btn-criteria {
+    background-color: #334155;
+    color: #ffffff;
+    font-weight: 600;
+    transition: background-color 0.15s ease;
+}
+.atlas-btn-criteria:hover {
+    background-color: #1e293b;
+}
+.atlas-btn-verify {
+    background-color: #dbeafe;
+    color: #1e40af;
+    font-weight: 600;
+}
+.atlas-btn-verify:hover {
+    background-color: #bfdbfe;
+}
+.atlas-acc-badge {
+    display: inline-block;
+    margin-top: 0.3rem;
+    padding: 0.12rem 0.5rem;
+    border-radius: 9999px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.atlas-acc-pass {
+    background-color: #dcfce7;
+    color: #166534;
+    border: 1px solid #86efac;
+}
+.atlas-acc-guard {
+    background-color: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fcd34d;
+}
+.atlas-acc-fail {
+    background-color: #fee2e2;
+    color: #991b1b;
+    border: 1px solid #fca5a5;
+}
+.atlas-acc-pending {
+    background-color: #f3f4f6;
+    color: #4b5563;
+    border: 1px solid #d1d5db;
+}
+.atlas-verdict-banner {
+    border-radius: 0.5rem;
+    padding: 0.75rem 1rem;
+    border-width: 1px;
+    border-style: solid;
+}
+.atlas-verdict-pass {
+    background-color: #f0fdf4;
+    border-color: #86efac;
+    color: #166534;
+}
+.atlas-verdict-guard {
+    background-color: #fffbeb;
+    border-color: #fcd34d;
+    color: #92400e;
+}
+.atlas-verdict-fail {
+    background-color: #fef2f2;
+    border-color: #fca5a5;
+    color: #991b1b;
+}
+.atlas-row-fail td {
+    background-color: #fef2f2;
+}
+
 
 
 

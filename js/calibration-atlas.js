@@ -1,5 +1,5 @@
 // =================================================================================
-// ATLANTE DEI DATI DI TARATURA (Tappa 1: Schedario + Tappa 2: PDF + Tappa 3: Sync Librerie)
+// ATLANTE DEI DATI DI TARATURA (Tappa 1–4: Schedario, PDF, Sync Librerie, Criteri)
 // Modulo 100% offline integrato nell'area Librerie di MethodPrestations
 // =================================================================================
 
@@ -209,7 +209,13 @@ function summarizeCertificateMetrology(category, metrology) {
         case 'pipette': {
             const pts = Array.isArray(metrology.calibrationPoints) ? metrology.calibrationPoints : [];
             if (pts.length === 0) return '-';
-            return pts.map(p => `${p.volume} mL (${p.U_rel_percent}%)`).join(', ');
+            return pts.map(p => {
+                const extras = [];
+                if (p.sysErrorPercent !== null && p.sysErrorPercent !== undefined && p.sysErrorPercent !== '') extras.push(`es:${p.sysErrorPercent}%`);
+                if (p.randErrorPercent !== null && p.randErrorPercent !== undefined && p.randErrorPercent !== '') extras.push(`CV:${p.randErrorPercent}%`);
+                const extTxt = extras.length > 0 ? ` [${extras.join(', ')}]` : '';
+                return `${p.volume} mL (${p.U_rel_percent}%${extTxt})`;
+            }).join(', ');
         }
         case 'balance': {
             const parts = [];
@@ -217,6 +223,8 @@ function summarizeCertificateMetrology(category, metrology) {
             if (metrology.capacity !== null && metrology.capacity !== undefined && metrology.capacity !== '') parts.push(`Portata: ${metrology.capacity} g`);
             if (metrology.alpha !== null && metrology.alpha !== undefined && metrology.alpha !== '') parts.push(`α=${metrology.alpha} g`);
             if (metrology.beta !== null && metrology.beta !== undefined && metrology.beta !== '') parts.push(`β=${Number(metrology.beta).toExponential(2)}`);
+            if (metrology.maxErrorMg !== null && metrology.maxErrorMg !== undefined && metrology.maxErrorMg !== '') parts.push(`|E|=${metrology.maxErrorMg} mg`);
+            if (metrology.maxUncertaintyMg !== null && metrology.maxUncertaintyMg !== undefined && metrology.maxUncertaintyMg !== '') parts.push(`U=${metrology.maxUncertaintyMg} mg`);
             return parts.length > 0 ? parts.join(' | ') : '-';
         }
         case 'glassware': {
@@ -228,8 +236,11 @@ function summarizeCertificateMetrology(category, metrology) {
         }
         case 'instrument': {
             const parts = [];
+            const u = metrology.unit ? ` ${metrology.unit}` : '';
             if (metrology.range) parts.push(`Campo: ${metrology.range}`);
-            if (metrology.uncertaintyText) parts.push(`U: ${metrology.uncertaintyText}`);
+            if (metrology.maxError !== null && metrology.maxError !== undefined && metrology.maxError !== '') parts.push(`|E|_max: ${metrology.maxError}${u}`);
+            if (metrology.maxUncertainty !== null && metrology.maxUncertainty !== undefined && metrology.maxUncertainty !== '') parts.push(`U_max: ${metrology.maxUncertainty}${u}`);
+            else if (metrology.uncertaintyText) parts.push(`U: ${metrology.uncertaintyText}`);
             if (metrology.resolution) parts.push(`Ris.: ${metrology.resolution}`);
             return parts.length > 0 ? parts.join(' | ') : '-';
         }
@@ -664,6 +675,12 @@ function renderCalibrationAtlas() {
         let historyRowHTML = '';
         if (isExpanded) {
             const sortedCerts = sortAtlasCertificatesDesc(asset.certificates || []);
+            const assignedProfile = typeof getAtlasCriteriaProfileById === 'function'
+                ? getAtlasCriteriaProfileById(asset.criteriaProfileId)
+                : null;
+            const profileNote = assignedProfile
+                ? `<p class="text-xs text-gray-500 mt-1">Profilo accettabilità associato: <strong>${escapeHtml(assignedProfile.name)}</strong></p>`
+                : '';
             const lastSyncNote = asset.lastLibrarySync?.syncedAt
                 ? `<p class="text-xs text-gray-500 mt-1">Ultimo allineamento libreria: <strong>${escapeHtml(asset.lastLibrarySync.targetKey || '')}</strong> (${formatItalianDate(asset.lastLibrarySync.syncedAt.slice(0, 10))}, cert. ${escapeHtml(asset.lastLibrarySync.certificateNumber || '-')})</p>`
                 : '';
@@ -677,6 +694,12 @@ function renderCalibrationAtlas() {
                         const sourcePdf = cert.sourceFileName
                             ? `<span class="text-xs text-indigo-800 font-mono">PDF: ${escapeHtml(cert.sourceFileName)}</span>`
                             : '';
+                        const acc = cert.acceptabilityCheck;
+                        const isVerified = acc && acc.status && acc.status !== 'da_verificare';
+                        const accBadgeHTML = typeof renderAcceptabilityBadgeHTML === 'function' ? renderAcceptabilityBadgeHTML(acc) : '';
+                        const accMetaNote = isVerified
+                            ? `<div class="text-xs text-gray-600 mt-1"><strong>Conferma metrologica:</strong> ${escapeHtml(acc.profileName || '-')} &middot; Verificato da ${escapeHtml(acc.verifiedBy || '-')} il ${formatItalianDate(acc.checkedAt)}${acc.decisionNote ? ` &mdash; <em>${escapeHtml(acc.decisionNote)}</em>` : ''}</div>`
+                            : '';
                         return `
                             <div class="atlas-cert-card ${isLatest ? 'atlas-cert-card-active' : ''}">
                                 <div class="flex flex-wrap justify-between items-start gap-2">
@@ -685,6 +708,7 @@ function renderCalibrationAtlas() {
                                             ${isLatest ? '<span class="text-xs font-bold text-blue-700 uppercase">Certificato Attivo</span>' : '<span class="text-xs font-semibold text-gray-500 uppercase">Storico</span>'}
                                             <span class="font-mono text-sm font-semibold text-gray-800">${escapeHtml(cert.certificateNumber || '(Senza numero)')}</span>
                                             ${renderAtlasStatusBadgeHTML(certStatus)}
+                                            ${accBadgeHTML}
                                         </div>
                                         <div class="text-xs text-gray-600 mt-1">
                                             <strong>Ente / Produttore:</strong> ${escapeHtml(cert.issuer || '-')} &nbsp;|&nbsp;
@@ -694,10 +718,13 @@ function renderCalibrationAtlas() {
                                         <div class="text-xs text-gray-700 mt-1">
                                             <strong>Dati metrologici:</strong> <span class="font-mono">${escapeHtml(metroTxt)}</span>
                                         </div>
+                                        ${accMetaNote}
                                         ${cert.notes ? `<div class="text-xs text-gray-600 mt-1"><strong>Note:</strong> ${escapeHtml(cert.notes)}</div>` : ''}
                                         ${sourcePdf ? `<div class="mt-1">${sourcePdf}</div>` : ''}
                                     </div>
-                                    <div class="flex items-center space-x-2">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <button type="button" data-atlas-action="verify-cert" data-asset-id="${escapeHtml(asset.id)}" data-cert-id="${escapeHtml(cert.id)}" class="text-xs atlas-btn-verify py-1 px-2 rounded-md">Verifica</button>
+                                        ${isVerified ? `<button type="button" data-atlas-action="export-confirmation-pdf" data-asset-id="${escapeHtml(asset.id)}" data-cert-id="${escapeHtml(cert.id)}" class="text-xs atlas-btn-pdf-soft py-1 px-2 rounded-md">Verbale PDF</button>` : ''}
                                         <button type="button" data-atlas-action="edit-cert" data-asset-id="${escapeHtml(asset.id)}" data-cert-id="${escapeHtml(cert.id)}" class="text-xs bg-yellow-100 text-yellow-800 font-semibold py-1 px-2 rounded-md hover:bg-yellow-200">Modifica</button>
                                         <button type="button" data-atlas-action="delete-cert" data-asset-id="${escapeHtml(asset.id)}" data-cert-id="${escapeHtml(cert.id)}" class="text-xs bg-red-100 text-red-800 font-semibold py-1 px-2 rounded-md hover:bg-red-200">Rimuovi</button>
                                     </div>
@@ -714,6 +741,7 @@ function renderCalibrationAtlas() {
                             <div>
                                 <h4 class="font-semibold text-gray-800 text-sm">Storico Certificati — ${escapeHtml(asset.code)} (${escapeHtml(asset.name)})</h4>
                                 ${asset.notes ? `<p class="text-xs text-gray-600 mt-1">Note scheda: ${escapeHtml(asset.notes)}</p>` : ''}
+                                ${profileNote}
                                 ${lastSyncNote}
                             </div>
                             <div class="flex flex-wrap items-center gap-2">
@@ -729,6 +757,10 @@ function renderCalibrationAtlas() {
             `;
         }
 
+        const activeAccBadge = activeCert && typeof renderAcceptabilityBadgeHTML === 'function'
+            ? renderAcceptabilityBadgeHTML(activeCert.acceptabilityCheck)
+            : '';
+
         return `
             <tr class="border-b hover:bg-gray-50">
                 <td class="p-3">
@@ -743,13 +775,17 @@ function renderCalibrationAtlas() {
                     <div>${escapeHtml(metrologySummary)}</div>
                     ${syncBadgeHTML}
                 </td>
-                <td class="p-3">${renderAtlasStatusBadgeHTML(status)}</td>
+                <td class="p-3">
+                    ${renderAtlasStatusBadgeHTML(status)}
+                    ${activeAccBadge}
+                </td>
                 <td class="p-3 text-center font-mono text-sm">
                     <button type="button" data-atlas-action="toggle-history" data-asset-id="${escapeHtml(asset.id)}" class="text-xs bg-indigo-100 text-indigo-800 font-semibold py-1 px-2 rounded-md hover:bg-indigo-200">
                         ${isExpanded ? 'Chiudi' : 'Storico'} (${certCount})
                     </button>
                 </td>
                 <td class="p-3 whitespace-nowrap space-x-1">
+                    ${activeCert ? `<button type="button" data-atlas-action="verify-cert" data-asset-id="${escapeHtml(asset.id)}" data-cert-id="${escapeHtml(activeCert.id)}" class="text-xs atlas-btn-verify py-1 px-2 rounded-md" title="Esegui verifica di conferma metrologica ILAC-G8">Verifica</button>` : ''}
                     ${isSyncable ? `<button type="button" data-atlas-action="sync-library" data-asset-id="${escapeHtml(asset.id)}" class="${syncBtnClass}" title="Confronta e aggiorna ${escapeHtml(syncInfo.libraryLabel)}">Sincronizza</button>` : ''}
                     <button type="button" data-atlas-action="add-cert" data-asset-id="${escapeHtml(asset.id)}" class="text-xs bg-green-100 text-green-800 font-semibold py-1 px-2 rounded-md hover:bg-green-200">+ Cert.</button>
                     <button type="button" data-atlas-action="edit-asset" data-asset-id="${escapeHtml(asset.id)}" class="text-xs bg-yellow-100 text-yellow-800 font-semibold py-1 px-2 rounded-md hover:bg-yellow-200">Modifica</button>
@@ -765,6 +801,17 @@ function renderCalibrationAtlas() {
 // AZIONI CRUD SCHEDE (STRUMENTI / MATERIALI)
 // =================================================================================
 
+function buildCriteriaProfileSelectOptionsHTML(category, selectedProfileId = '') {
+    const profiles = typeof getAtlasCriteriaProfilesForCategory === 'function'
+        ? getAtlasCriteriaProfilesForCategory(category)
+        : [];
+    const opts = ['<option value="">(Automatico / Scegli durante la verifica)</option>'];
+    profiles.forEach(p => {
+        opts.push(`<option value="${escapeHtml(p.id)}" ${p.id === selectedProfileId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`);
+    });
+    return opts.join('');
+}
+
 function buildAtlasAssetFormHTML(asset = null) {
     const category = asset?.category || 'crm';
     const catCfg = ATLAS_CATEGORIES[category] || ATLAS_CATEGORIES.instrument;
@@ -773,6 +820,8 @@ function buildAtlasAssetFormHTML(asset = null) {
     const categoryOptions = Object.entries(ATLAS_CATEGORIES).map(([key, cfg]) =>
         `<option value="${key}" ${key === category ? 'selected' : ''}>${escapeHtml(cfg.label)}</option>`
     ).join('');
+
+    const profileOptions = buildCriteriaProfileSelectOptionsHTML(category, asset?.criteriaProfileId || '');
 
     return `
         <div class="space-y-4">
@@ -814,6 +863,12 @@ function buildAtlasAssetFormHTML(asset = null) {
                 </div>
             </div>
             <div>
+                <label for="atlas-field-criteria-profile" class="block text-sm font-medium text-gray-700">Profilo Criterio di Accettabilità (opz.)</label>
+                <select id="atlas-field-criteria-profile" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white">
+                    ${profileOptions}
+                </select>
+            </div>
+            <div>
                 <label for="atlas-field-notes" class="block text-sm font-medium text-gray-700">Note operative (ubicazione, uso, avvertenze)</label>
                 <textarea id="atlas-field-notes" rows="2" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm" placeholder="Es: Laboratorio Metalli — verifica periodica annuale">${escapeHtml(asset?.notes || '')}</textarea>
             </div>
@@ -828,6 +883,7 @@ function attachAtlasAssetFormListeners(modalBody) {
     const nameInput = modalBody.querySelector('#atlas-field-name');
     const serialLabel = modalBody.querySelector('#atlas-label-serial');
     const instTypeWrap = modalBody.querySelector('#atlas-instrument-type-wrapper');
+    const profileSelect = modalBody.querySelector('#atlas-field-criteria-profile');
 
     if (!catSelect) return;
     catSelect.addEventListener('change', () => {
@@ -837,6 +893,7 @@ function attachAtlasAssetFormListeners(modalBody) {
         if (nameInput) nameInput.placeholder = cfg.namePlaceholder;
         if (serialLabel) serialLabel.textContent = cfg.serialLabel;
         if (instTypeWrap) instTypeWrap.classList.toggle('hidden', catSelect.value !== 'instrument');
+        if (profileSelect) profileSelect.innerHTML = buildCriteriaProfileSelectOptionsHTML(catSelect.value, '');
     });
 }
 
@@ -857,6 +914,7 @@ async function actionAddAtlasAsset() {
             const model = modalBody.querySelector('#atlas-field-model').value.trim();
             const serialOrLot = modalBody.querySelector('#atlas-field-serial').value.trim();
             const instrumentType = modalBody.querySelector('#atlas-field-instrument-type').value.trim();
+            const criteriaProfileId = modalBody.querySelector('#atlas-field-criteria-profile')?.value || null;
             const notes = modalBody.querySelector('#atlas-field-notes').value.trim();
 
             if (!code || !name) {
@@ -868,7 +926,7 @@ async function actionAddAtlasAsset() {
                 showToast(`Esiste già una scheda con codice "${code}" in questa categoria.`, 'warning');
                 return false;
             }
-            formData = { category, code, name, manufacturer, model, serialOrLot, instrumentType, notes };
+            formData = { category, code, name, manufacturer, model, serialOrLot, instrumentType, criteriaProfileId, notes };
             return true;
         },
         buttons: [
@@ -889,6 +947,7 @@ async function actionAddAtlasAsset() {
         model: formData.model,
         serialOrLot: formData.serialOrLot,
         instrumentType: formData.category === 'instrument' ? formData.instrumentType : '',
+        criteriaProfileId: formData.criteriaProfileId || null,
         linkedLibraryKey: null,
         notes: formData.notes,
         certificates: [],
@@ -921,6 +980,7 @@ async function actionEditAtlasAsset(assetId) {
             const model = modalBody.querySelector('#atlas-field-model').value.trim();
             const serialOrLot = modalBody.querySelector('#atlas-field-serial').value.trim();
             const instrumentType = modalBody.querySelector('#atlas-field-instrument-type').value.trim();
+            const criteriaProfileId = modalBody.querySelector('#atlas-field-criteria-profile')?.value || null;
             const notes = modalBody.querySelector('#atlas-field-notes').value.trim();
 
             if (!code || !name) {
@@ -932,7 +992,7 @@ async function actionEditAtlasAsset(assetId) {
                 showToast(`Esiste già un'altra scheda con codice "${code}" in questa categoria.`, 'warning');
                 return false;
             }
-            formData = { code, name, manufacturer, model, serialOrLot, instrumentType, notes };
+            formData = { code, name, manufacturer, model, serialOrLot, instrumentType, criteriaProfileId, notes };
             return true;
         },
         buttons: [
@@ -949,6 +1009,7 @@ async function actionEditAtlasAsset(assetId) {
     asset.model = formData.model;
     asset.serialOrLot = formData.serialOrLot;
     asset.instrumentType = asset.category === 'instrument' ? formData.instrumentType : '';
+    asset.criteriaProfileId = formData.criteriaProfileId || null;
     asset.notes = formData.notes;
     asset.updatedAt = new Date().toISOString();
 
@@ -987,11 +1048,14 @@ async function actionDeleteAtlasAsset(assetId) {
 // AZIONI CRUD CERTIFICATI (STORICO TARATURE / LOTTI)
 // =================================================================================
 
-function buildPipettePointRowHTML(point = { volume: '', U_rel_percent: '' }) {
+function buildPipettePointRowHTML(point = { volume: '', U_rel_percent: '', sysErrorPercent: '', randErrorPercent: '' }) {
+    const valStr = (v) => (v !== '' && v !== undefined && v !== null ? escapeHtml(v) : '');
     return `
         <div class="atlas-pipette-row flex items-center space-x-2 p-2 bg-gray-50 rounded-md border border-gray-200">
-            <input type="number" step="any" class="w-full p-1 border border-gray-300 rounded text-sm atlas-pip-vol" value="${point.volume !== '' && point.volume !== undefined ? escapeHtml(point.volume) : ''}" placeholder="Volume (mL)">
-            <input type="number" step="any" class="w-full p-1 border border-gray-300 rounded text-sm atlas-pip-u" value="${point.U_rel_percent !== '' && point.U_rel_percent !== undefined ? escapeHtml(point.U_rel_percent) : ''}" placeholder="U rel % (k=2)">
+            <input type="number" step="any" class="w-full p-1 border border-gray-300 rounded text-sm atlas-pip-vol" value="${valStr(point.volume)}" placeholder="Vol. (mL)">
+            <input type="number" step="any" class="w-full p-1 border border-gray-300 rounded text-sm atlas-pip-u" value="${valStr(point.U_rel_percent)}" placeholder="U rel % (k=2)">
+            <input type="number" step="any" class="w-full p-1 border border-gray-300 rounded text-sm atlas-pip-es" value="${valStr(point.sysErrorPercent)}" placeholder="e_s % (opz. ISO)">
+            <input type="number" step="any" class="w-full p-1 border border-gray-300 rounded text-sm atlas-pip-cv" value="${valStr(point.randErrorPercent)}" placeholder="CV % (opz. ISO)">
             <button type="button" class="btn-remove-atlas-pip-row text-red-500 hover:text-red-700 font-bold px-2" title="Rimuovi punto">&times;</button>
         </div>
     `;
@@ -1035,12 +1099,25 @@ function buildMetrologyFieldsHTML(category, metrology = {}) {
         case 'pipette': {
             const pts = Array.isArray(m.calibrationPoints) && m.calibrationPoints.length > 0
                 ? m.calibrationPoints
-                : [{ volume: '', U_rel_percent: '' }];
+                : [{ volume: '', U_rel_percent: '', sysErrorPercent: '', randErrorPercent: '' }];
             return `
                 <div class="p-3 bg-indigo-50 rounded-md border border-indigo-200 space-y-2">
-                    <div class="flex justify-between items-center">
-                        <h4 class="text-sm font-semibold text-indigo-900">Punti di Taratura Pipetta (Volume mL e U rel %)</h4>
+                    <div class="flex flex-wrap justify-between items-center gap-2">
+                        <h4 class="text-sm font-semibold text-indigo-900">Punti di Taratura Pipetta (Vol. mL, U rel % + opzionali ISO 8655-2)</h4>
                         <button type="button" id="btn-add-atlas-pip-point" class="text-xs bg-blue-100 text-blue-800 font-semibold py-1 px-2 rounded hover:bg-blue-200">+ Aggiungi Punto</button>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700">Volume Nominale Pipetta (mL, opz. per ISO 8655-2)</label>
+                            <input type="number" step="any" id="atlas-m-pip-nom" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm bg-white" value="${m.nominalVolumeMl ?? ''}" placeholder="Es: 1 (auto = max punto)">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700">Tipo Pipetta (opz. ISO 8655-2)</label>
+                            <select id="atlas-m-pip-ch" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm bg-white">
+                                <option value="single" ${m.channelType !== 'multi' ? 'selected' : ''}>Monocanale</option>
+                                <option value="multi" ${m.channelType === 'multi' ? 'selected' : ''}>Multicanale</option>
+                            </select>
+                        </div>
                     </div>
                     <div id="atlas-pipette-points-container" class="space-y-2">
                         ${pts.map(buildPipettePointRowHTML).join('')}
@@ -1055,19 +1132,29 @@ function buildMetrologyFieldsHTML(category, metrology = {}) {
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                             <label class="block text-xs font-medium text-gray-700">Pesata Minima (g)</label>
-                            <input type="number" step="any" id="atlas-m-bal-min" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm" value="${m.minWeight ?? ''}" placeholder="Es: 0.01">
+                            <input type="number" step="any" id="atlas-m-bal-min" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm bg-white" value="${m.minWeight ?? ''}" placeholder="Es: 0.01">
                         </div>
                         <div>
                             <label class="block text-xs font-medium text-gray-700">Portata Massima (g)</label>
-                            <input type="number" step="any" id="atlas-m-bal-cap" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm" value="${m.capacity ?? ''}" placeholder="Es: 220">
+                            <input type="number" step="any" id="atlas-m-bal-cap" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm bg-white" value="${m.capacity ?? ''}" placeholder="Es: 220">
                         </div>
                         <div>
                             <label class="block text-xs font-medium text-gray-700">Coefficiente &alpha;<sub>gl</sub> (g)</label>
-                            <input type="number" step="any" id="atlas-m-bal-alpha" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm" value="${m.alpha ?? ''}" placeholder="Es: 0.00027">
+                            <input type="number" step="any" id="atlas-m-bal-alpha" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm bg-white" value="${m.alpha ?? ''}" placeholder="Es: 0.00027">
                         </div>
                         <div>
                             <label class="block text-xs font-medium text-gray-700">Coefficiente &beta;<sub>gl</sub> (adimensionale)</label>
-                            <input type="number" step="any" id="atlas-m-bal-beta" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm" value="${m.beta ?? ''}" placeholder="Es: 7.13e-6">
+                            <input type="number" step="any" id="atlas-m-bal-beta" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm bg-white" value="${m.beta ?? ''}" placeholder="Es: 7.13e-6">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-indigo-200">
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700">Errore max rilevato |E|<sub>max</sub> (mg, opz.)</label>
+                            <input type="number" step="any" id="atlas-m-bal-err" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm bg-white" value="${m.maxErrorMg ?? ''}" placeholder="Opzionale (per EMA in mg)">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700">Incertezza max U<sub>max</sub> (mg, opz.)</label>
+                            <input type="number" step="any" id="atlas-m-bal-umg" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm bg-white" value="${m.maxUncertaintyMg ?? ''}" placeholder="Opzionale (per |E|+U ≤ EMA)">
                         </div>
                     </div>
                 </div>
@@ -1096,19 +1183,40 @@ function buildMetrologyFieldsHTML(category, metrology = {}) {
         default:
             return `
                 <div class="p-3 bg-indigo-50 rounded-md border border-indigo-200 space-y-3">
-                    <h4 class="text-sm font-semibold text-indigo-900">Dati Metrologici Strumento</h4>
+                    <h4 class="text-sm font-semibold text-indigo-900">Dati Metrologici Strumento (per Verifica ILAC-G8)</h4>
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                         <div>
                             <label class="block text-xs font-medium text-gray-700">Campo di Misura</label>
-                            <input type="text" id="atlas-m-inst-range" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm" value="${escapeHtml(m.range || '')}" placeholder="Es: -10 ÷ +100 °C">
+                            <input type="text" id="atlas-m-inst-range" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm bg-white" value="${escapeHtml(m.range || '')}" placeholder="Es: -10 ÷ +100 °C">
                         </div>
                         <div>
-                            <label class="block text-xs font-medium text-gray-700">Incertezza Estesa (U)</label>
-                            <input type="text" id="atlas-m-inst-unc" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm" value="${escapeHtml(m.uncertaintyText || '')}" placeholder="Es: ± 0,2 °C (k=2)">
+                            <label class="block text-xs font-medium text-gray-700">Incertezza Estesa (testo)</label>
+                            <input type="text" id="atlas-m-inst-unc" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm bg-white" value="${escapeHtml(m.uncertaintyText || '')}" placeholder="Es: ± 0,2 °C (k=2)">
                         </div>
                         <div>
                             <label class="block text-xs font-medium text-gray-700">Risoluzione</label>
-                            <input type="text" id="atlas-m-inst-res" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm" value="${escapeHtml(m.resolution || '')}" placeholder="Es: 0,1 °C">
+                            <input type="text" id="atlas-m-inst-res" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm bg-white" value="${escapeHtml(m.resolution || '')}" placeholder="Es: 0,1 °C">
+                        </div>
+                    </div>
+                    <div class="atlas-grid-4 pt-3 border-t border-indigo-200">
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700">Errore max |E|<sub>max</sub></label>
+                            <input type="number" step="any" id="atlas-m-inst-err" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm bg-white" value="${m.maxError ?? ''}" placeholder="Es: 0.4">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700">Incertezza max U<sub>max</sub></label>
+                            <input type="number" step="any" id="atlas-m-inst-umax" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm bg-white" value="${m.maxUncertainty ?? ''}" placeholder="Es: 0.2">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700">Unità</label>
+                            <input type="text" id="atlas-m-inst-unit" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm bg-white" value="${escapeHtml(m.unit || '')}" placeholder="Es: °C, %UR, pH">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700">Modalità d'uso</label>
+                            <select id="atlas-m-inst-mode" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm bg-white">
+                                <option value="without_correction" ${m.usageMode !== 'with_correction' ? 'selected' : ''}>Senza correzione</option>
+                                <option value="with_correction" ${m.usageMode === 'with_correction' ? 'selected' : ''}>Con correzione</option>
+                            </select>
                         </div>
                     </div>
                 </div>
@@ -1313,30 +1421,47 @@ function readMetrologyFromForm(category, modalBody) {
         }
         case 'pipette': {
             const rows = modalBody.querySelectorAll('.atlas-pipette-row');
+            const nominalVolumeMl = readOptionalNumber(modalBody, '#atlas-m-pip-nom');
+            const channelType = modalBody.querySelector('#atlas-m-pip-ch')?.value || 'single';
+            if (Number.isNaN(nominalVolumeMl) || (nominalVolumeMl !== null && nominalVolumeMl <= 0)) {
+                return { error: 'Il Volume Nominale della pipetta deve essere un numero positivo (o lasciato vuoto).' };
+            }
             const calibrationPoints = [];
             for (const row of rows) {
                 const vRaw = row.querySelector('.atlas-pip-vol').value.trim();
                 const uRaw = row.querySelector('.atlas-pip-u').value.trim();
-                if (vRaw === '' && uRaw === '') continue;
+                const esRaw = (row.querySelector('.atlas-pip-es')?.value || '').trim();
+                const cvRaw = (row.querySelector('.atlas-pip-cv')?.value || '').trim();
+                if (vRaw === '' && uRaw === '' && esRaw === '' && cvRaw === '') continue;
                 const volume = parseFloat(vRaw.replace(',', '.'));
                 const U_rel_percent = parseFloat(uRaw.replace(',', '.'));
                 if (isNaN(volume) || isNaN(U_rel_percent) || volume <= 0 || U_rel_percent < 0) {
                     return { error: 'Ogni punto di taratura della pipetta deve avere un Volume positivo e una U rel % valida.' };
                 }
-                calibrationPoints.push({ volume, U_rel_percent });
+                const sysErrorPercent = esRaw === '' ? null : parseFloat(esRaw.replace(',', '.'));
+                const randErrorPercent = cvRaw === '' ? null : parseFloat(cvRaw.replace(',', '.'));
+                if ((sysErrorPercent !== null && isNaN(sysErrorPercent)) || (randErrorPercent !== null && (isNaN(randErrorPercent) || randErrorPercent < 0))) {
+                    return { error: 'I campi opzionali ISO 8655-2 (e_s % e CV %) devono essere numeri validi.' };
+                }
+                const ptObj = { volume, U_rel_percent };
+                if (sysErrorPercent !== null) ptObj.sysErrorPercent = sysErrorPercent;
+                if (randErrorPercent !== null) ptObj.randErrorPercent = randErrorPercent;
+                calibrationPoints.push(ptObj);
             }
             calibrationPoints.sort((a, b) => a.volume - b.volume);
-            return { metrology: { calibrationPoints } };
+            return { metrology: { calibrationPoints, nominalVolumeMl, channelType } };
         }
         case 'balance': {
             const minWeight = readOptionalNumber(modalBody, '#atlas-m-bal-min');
             const capacity = readOptionalNumber(modalBody, '#atlas-m-bal-cap');
             const alpha = readOptionalNumber(modalBody, '#atlas-m-bal-alpha');
             const beta = readOptionalNumber(modalBody, '#atlas-m-bal-beta');
-            if ([minWeight, capacity, alpha, beta].some(v => Number.isNaN(v))) {
+            const maxErrorMg = readOptionalNumber(modalBody, '#atlas-m-bal-err');
+            const maxUncertaintyMg = readOptionalNumber(modalBody, '#atlas-m-bal-umg');
+            if ([minWeight, capacity, alpha, beta, maxErrorMg, maxUncertaintyMg].some(v => Number.isNaN(v))) {
                 return { error: 'I parametri numerici della bilancia devono contenere numeri validi (o restare vuoti).' };
             }
-            return { metrology: { minWeight, capacity, alpha, beta, unit: 'g' } };
+            return { metrology: { minWeight, capacity, alpha, beta, maxErrorMg, maxUncertaintyMg, unit: 'g' } };
         }
         case 'glassware': {
             const volume = readOptionalNumber(modalBody, '#atlas-m-glass-vol');
@@ -1353,14 +1478,24 @@ function readMetrologyFromForm(category, modalBody) {
             };
         }
         case 'instrument':
-        default:
+        default: {
+            const maxError = readOptionalNumber(modalBody, '#atlas-m-inst-err');
+            const maxUncertainty = readOptionalNumber(modalBody, '#atlas-m-inst-umax');
+            if (Number.isNaN(maxError) || Number.isNaN(maxUncertainty)) {
+                return { error: 'Errore max |E| e Incertezza max U dello strumento devono essere numeri validi (o lasciati vuoti).' };
+            }
             return {
                 metrology: {
                     range: (modalBody.querySelector('#atlas-m-inst-range')?.value || '').trim(),
                     uncertaintyText: (modalBody.querySelector('#atlas-m-inst-unc')?.value || '').trim(),
-                    resolution: (modalBody.querySelector('#atlas-m-inst-res')?.value || '').trim()
+                    resolution: (modalBody.querySelector('#atlas-m-inst-res')?.value || '').trim(),
+                    maxError,
+                    maxUncertainty,
+                    unit: (modalBody.querySelector('#atlas-m-inst-unit')?.value || '').trim(),
+                    usageMode: modalBody.querySelector('#atlas-m-inst-mode')?.value || 'without_correction'
                 }
             };
+        }
     }
 }
 
@@ -1660,6 +1795,10 @@ function actionExportAtlasExcel() {
         const catCfg = ATLAS_CATEGORIES[asset.category] || ATLAS_CATEGORIES.instrument;
         const { activeCert, status } = evaluateAtlasAssetStatus(asset, warningDays);
         const syncInfo = evaluateAtlasLibrarySyncStatus(asset, activeCert);
+        const acc = activeCert?.acceptabilityCheck;
+        const accStatusTxt = typeof formatAcceptabilityStatusLabel === 'function'
+            ? formatAcceptabilityStatusLabel(acc?.status)
+            : (acc?.status || 'Da verificare');
         return {
             'Categoria': asset.category === 'instrument' && asset.instrumentType
                 ? `${catCfg.shortLabel} (${asset.instrumentType})`
@@ -1670,6 +1809,10 @@ function actionExportAtlasExcel() {
             'Modello': asset.model || '',
             'Matricola / Lotto': asset.serialOrLot || '',
             'Stato Scadenza': status.label,
+            'Esito Conferma Metrologica': accStatusTxt,
+            'Profilo Criterio': acc?.profileName || (typeof getAtlasCriteriaProfileById === 'function' ? (getAtlasCriteriaProfileById(asset.criteriaProfileId)?.name || '') : ''),
+            'Verificato da': acc?.verifiedBy || '',
+            'Data Verifica': formatItalianDate(acc?.checkedAt),
             'Stato Libreria Calcolo': syncInfo.label,
             'N. Certificato Attivo': activeCert?.certificateNumber || '',
             'Ente / Produttore Cert.': activeCert?.issuer || '',
@@ -1687,6 +1830,10 @@ function actionExportAtlasExcel() {
         const sorted = sortAtlasCertificatesDesc(asset.certificates || []);
         sorted.forEach((cert, idx) => {
             const certStatus = evaluateCertificateExpiryStatus(cert, warningDays);
+            const acc = cert.acceptabilityCheck;
+            const accStatusTxt = typeof formatAcceptabilityStatusLabel === 'function'
+                ? formatAcceptabilityStatusLabel(acc?.status)
+                : (acc?.status || 'Da verificare');
             historyRows.push({
                 'Categoria': catCfg.shortLabel,
                 'Codice': asset.code || '',
@@ -1697,12 +1844,25 @@ function actionExportAtlasExcel() {
                 'Data Emissione': formatItalianDate(cert.issueDate),
                 'Data Scadenza': formatItalianDate(cert.expiryDate),
                 'Stato': certStatus.label,
+                'Esito Conferma Metrologica': accStatusTxt,
+                'Profilo Criterio': acc?.profileName || '',
+                'Verificato da': acc?.verifiedBy || '',
+                'Data Verifica': formatItalianDate(acc?.checkedAt),
+                'Decisione / Azioni': acc?.decisionNote || '',
                 'Dati Metrologici': summarizeCertificateMetrology(asset.category, cert.metrology),
                 'File PDF Riferimento': cert.sourceFileName || '',
                 'Note Certificato': cert.notes || ''
             });
         });
     });
+
+    const profiles = typeof ensureAtlasCriteriaProfiles === 'function' ? ensureAtlasCriteriaProfiles() : [];
+    const criteriaRows = profiles.map(prof => ({
+        'Categoria': ATLAS_CATEGORIES[prof.category]?.shortLabel || prof.category,
+        'Nome Profilo': prof.name || '',
+        'Limiti / Criteri': typeof summarizeCriteriaProfileLimits === 'function' ? summarizeCriteriaProfileLimits(prof) : '',
+        'Fonte / Giustificazione Documentale': prof.sourceRef || ''
+    }));
 
     const wb = window.XLSX.utils.book_new();
     const wsSummary = window.XLSX.utils.json_to_sheet(summaryRows);
@@ -1711,6 +1871,10 @@ function actionExportAtlasExcel() {
         historyRows.length > 0 ? historyRows : [{ 'Nota': 'Nessun certificato registrato' }]
     );
     window.XLSX.utils.book_append_sheet(wb, wsHistory, 'Storico_Certificati');
+    const wsCriteria = window.XLSX.utils.json_to_sheet(
+        criteriaRows.length > 0 ? criteriaRows : [{ 'Nota': 'Nessun profilo criterio definito' }]
+    );
+    window.XLSX.utils.book_append_sheet(wb, wsCriteria, 'Profili_Criteri');
 
     const now = new Date();
     const dateStamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
@@ -2472,6 +2636,11 @@ function setupCalibrationAtlasEventListeners() {
     const populateBtn = document.getElementById('btn-atlas-populate-libraries');
     if (populateBtn) populateBtn.addEventListener('click', actionPopulateAtlasFromLibraries);
 
+    const criteriaBtn = document.getElementById('btn-atlas-criteria-manager');
+    if (criteriaBtn && typeof openAtlasCriteriaManagerModal === 'function') {
+        criteriaBtn.addEventListener('click', openAtlasCriteriaManagerModal);
+    }
+
     const syncAllBtn = document.getElementById('btn-atlas-sync-all');
     if (syncAllBtn) syncAllBtn.addEventListener('click', actionSyncAllAtlasToLibraries);
 
@@ -2527,6 +2696,13 @@ function setupCalibrationAtlasEventListeners() {
             if (action === 'toggle-history') {
                 appState.ui.atlasExpandedAssetId = (appState.ui.atlasExpandedAssetId === assetId) ? null : assetId;
                 renderCalibrationAtlas();
+            } else if (action === 'verify-cert' && typeof openAtlasAcceptabilityModal === 'function') {
+                openAtlasAcceptabilityModal(assetId, certId || null);
+            } else if (action === 'export-confirmation-pdf' && typeof generateMetrologicalConfirmationPdf === 'function') {
+                const atlas = ensureCalibrationAtlas();
+                const asset = atlas.assets.find(a => a.id === assetId);
+                const cert = asset ? (asset.certificates || []).find(c => c.id === certId) : null;
+                if (asset && cert) generateMetrologicalConfirmationPdf(asset, cert);
             } else if (action === 'sync-library') {
                 actionSyncAtlasAssetToLibrary(assetId);
             } else if (action === 'add-cert') {
