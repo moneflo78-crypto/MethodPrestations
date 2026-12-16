@@ -152,17 +152,33 @@ def add_check_table(ws, start_row, checks):
     Col A: Parametro
     Col B: Calcolato da Excel (formula)
     Col C: Valore Atteso (Norma / App)
-    Col D: Scarto / Confronto (formula)
+    Col D: Scarto / Confronto (formula coerente con l'intestazione!)
     Col E: Criterio di Accettabilità
     Col F: Esito (formula -> CONFORME / NON CONFORME)
     Restituisce (next_row, verdict_cell_ref, key_calc_ref, key_exp_ref).
     """
+    tol_types = {item[3] for item in checks}
+    has_rel = "rel" in tol_types
+    has_abs = ("abs" in tol_types) or ("exact" in tol_types)
+    has_text = "exact_text" in tol_types
+
+    if has_rel and not has_abs and not has_text:
+        col_d_header = "Scarto Relativo (%)"
+    elif has_rel and not has_abs and has_text:
+        col_d_header = "Scarto Rel. (%) / Esito"
+    elif has_abs and not has_rel and not has_text:
+        col_d_header = "Scarto Assoluto"
+    elif has_abs and not has_rel and has_text:
+        col_d_header = "Scarto Assoluto / Esito"
+    else:
+        col_d_header = "Scarto / Confronto"
+
     r = add_section(ws, start_row, "Verifica Finale (Confronto Excel Indipendente vs Valore Atteso nel Programma)")
     r = add_table_header(ws, r, [
         "Parametro Verificato",
         "Valore Excel",
         "Valore Atteso",
-        "Scarto Assoluto",
+        col_d_header,
         "Criterio",
         "Esito"
     ])
@@ -194,10 +210,10 @@ def add_check_table(ws, start_row, checks):
         c6 = ws.cell(row=r, column=6)
 
         if tol_type == "exact":
-            c4.value = f'=IF(B{r}=C{r},0,1)'
-            c4.number_format = "0"
-            c5.value = "Coincidenza esatta"
-            c6.value = f'=IF(B{r}=C{r},"CONFORME","NON CONFORME")'
+            c4.value = f"=ABS(B{r}-C{r})"
+            c4.number_format = "0" if isinstance(expected, int) else "0.00E+00"
+            c5.value = "Scarto = 0 (esatto)"
+            c6.value = f'=IF(D{r}=0,"CONFORME","NON CONFORME")'
         elif tol_type == "exact_text":
             c4.value = f'=IF(B{r}=C{r},"OK","DIFF")'
             c5.value = "Esito logico identico"
@@ -212,11 +228,6 @@ def add_check_table(ws, start_row, checks):
             c4.number_format = "0.00%"
             c5.value = f"Diff. rel. <= {tol_val*100:.1f}%"
             c6.value = f'=IF(D{r}<={tol_val},"CONFORME","NON CONFORME")'
-        elif tol_type == "gt":
-            c4.value = f"=B{r}-C{r}"
-            c4.number_format = "0.000"
-            c5.value = f"> {tol_val}"
-            c6.value = f'=IF(B{r}>{tol_val},"CONFORME","NON CONFORME")'
         else:
             raise ValueError(f"Tipo tolleranza sconosciuto: {tol_type}")
 
@@ -260,7 +271,7 @@ def add_check_table(ws, start_row, checks):
     ws.row_dimensions[r].height = 24
 
     # Larghezze colonne standard leggibili
-    widths = [38, 18, 18, 18, 22, 18]
+    widths = [40, 18, 18, 22, 22, 18]
     for idx, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(idx)].width = w
 
@@ -296,8 +307,8 @@ def build_workbook():
         ws,
         "01. Eurachem/CITAC CG 4 (QUAM 2012) - Esempio A5: Retta di Taratura (Cadmio AAS)",
         "eurachem_quam_2012_a5", "Taratura", "Norma / Guida pubblicata",
-        "Eurachem/CITAC Guide CG 4 (3rd ed. 2012), Esempio A5, pagg. 72-80 e Tabella A5.3",
-        "15 punti di calibrazione (5 livelli da 0,1 a 0,9 mg/L in triplicato) e campione in duplicato (p=2, A0=0,07136)."
+        "Eurachem/CITAC Guide CG 4 (3rd ed. 2012), Esempio A5 (Tab. A5.3) e App. E.4 (App. E.3 nella 2a ed. 2000 / ISTISAN 03/30)",
+        "15 punti di calibrazione (5 livelli da 0,1 a 0,9 mg/L in triplicato) e campione in duplicato (p=2, A0=0,07136 -> c0=0,26 mg/L)."
     )
     r = add_section(ws, r, "Dati di Input: Punti di Taratura (15 coppie x, y)")
     r = add_table_header(ws, r, ["Punto #", "Concentrazione x (mg/L)", "Assorbanza y", "y stimato (a+bx)", "Residuo (y - y_hat)", "Residuo^2"])
@@ -334,20 +345,46 @@ def build_workbook():
     assert r == row_a
     r = add_kv_row(ws, r, "Intercetta (a)", f"=INTERCEPT(C{data_start}:C{data_end},B{data_start}:B{data_end})", "Abs", "Funzione Excel INTERCEPT / INTERCETTA", False, "0.000000")
     r_syx = r; r = add_kv_row(ws, r, "Deviazione standard residua (s_yx)", f"=STEYX(C{data_start}:C{data_end},B{data_start}:B{data_end})", "Abs", "Funzione Excel STEYX / ERR.STD.YX", False, "0.000000")
-    r_ybar = r; r = add_kv_row(ws, r, "Media delle y di taratura (y_medio)", f"=AVERAGE(C{data_start}:C{data_end})", "Abs", "MEDIA delle assorbanze", False, "0.000000")
+    r_xbar = r; r = add_kv_row(ws, r, "Media delle x di taratura (x_medio)", f"=AVERAGE(B{data_start}:B{data_end})", "mg/L", "MEDIA delle concentrazioni (per forma Eurachem)", False, "0.0000")
+    r_ybar = r; r = add_kv_row(ws, r, "Media delle y di taratura (y_medio)", f"=AVERAGE(C{data_start}:C{data_end})", "Abs", "MEDIA delle assorbanze (per forma equivalente App)", False, "0.000000")
     r_sxx = r; r = add_kv_row(ws, r, "Somma quadrati scarti x (S_xx)", f"=DEVSQ(B{data_start}:B{data_end})", "(mg/L)^2", "Funzione Excel DEVSQ / DEV.Q", False, "0.0000")
     r_xk = r; r = add_kv_row(ws, r, "Concentrazione campione (c0 = x_k)", f"=(B{r_yk}-B{row_a})/B{row_b}", "mg/L", "(y_k - a) / b", False, "0.0000")
-    r_ux = r; r = add_kv_row(ws, r, "Incertezza tipo u(c0)", f"=(B{r_syx}/ABS(B{row_b}))*SQRT(1/B{r_p}+1/B{r_n}+((B{r_yk}-B{r_ybar})^2)/((B{row_b}^2)*B{r_sxx}))", "mg/L", "Formula Eurachem QUAM App. E.4", False, "0.00000")
+    r_ux_eur = r; r = add_kv_row(
+        ws, r,
+        "Incertezza u(c0) — forma Eurachem QUAM",
+        f"=(B{r_syx}/ABS(B{row_b}))*SQRT(1/B{r_p}+1/B{r_n}+((B{r_xk}-B{r_xbar})^2)/B{r_sxx})",
+        "mg/L",
+        "Eurachem QUAM 2012 (3a ed.) Es. A5 e App. E.4 (App. E.3 in 2a ed. 2000 / ISTISAN 03/30)",
+        False, "0.00000"
+    )
+    r_ux_app = r; r = add_kv_row(
+        ws, r,
+        "Incertezza u(c0) — forma equivalente App",
+        f"=(B{r_syx}/ABS(B{row_b}))*SQRT(1/B{r_p}+1/B{r_n}+((B{r_yk}-B{r_ybar})^2)/((B{row_b}^2)*B{r_sxx}))",
+        "mg/L",
+        "Forma in Manuale Tecnico §3.1 e js/statistics.js (identica: y_k - y_medio = b*(c0 - x_medio))",
+        False, "0.00000"
+    )
+    r_ux_diff = r; r = add_kv_row(
+        ws, r,
+        "Verifica equivalenza |u_Eurachem - u_App|",
+        f"=ABS(B{r_ux_eur}-B{r_ux_app})",
+        "mg/L",
+        "Dimostra l'identità algebrica esatta tra le due forme (scarto = 0)",
+        False, "0.00E+00"
+    )
 
     r += 1
     _, vref, _, _ = add_check_table(ws, r, [
-        ("Pendenza b (arrotondata a 3 cifre)", f"=ROUND(B{row_b},3)", 0.241, "exact", 0, "0.000"),
-        ("Intercetta a (4 decimali)", f"=ROUND(B{row_a},4)", 0.0087, "exact", 0, "0.0000"),
-        ("s_yx (6 decimali)", f"=ROUND(B{r_syx},6)", 0.005486, "exact", 0, "0.000000"),
-        ("Concentrazione c0 (mg/L)", f"=ROUND(B{r_xk},2)", 0.26, "exact", 0, "0.00"),
-        ("Incertezza u(c0) (mg/L, Tab. A5.3)", f"=ROUND(B{r_ux},3)", 0.018, "exact", 0, "0.000"),
+        ("Pendenza b (Tab. A5.3)", f"=B{row_b}", 0.241, "abs", 0.001, "0.000000"),
+        ("Intercetta a (Tab. A5.3)", f"=B{row_a}", 0.0087, "abs", 0.0001, "0.000000"),
+        ("s_yx (Tab. A5.3)", f"=B{r_syx}", 0.005486, "abs", 0.000001, "0.000000"),
+        ("Concentrazione c0 (mg/L)", f"=B{r_xk}", 0.26, "abs", 0.001, "0.0000"),
+        ("Incertezza u(c0) (mg/L, Tab. A5.3)", f"=B{r_ux_eur}", 0.018, "abs", 0.0005, "0.00000"),
+        ("Equivalenza forme |u_Eurachem - u_App|", f"=B{r_ux_diff}", 0.0, "abs", 1e-12, "0.00E+00"),
     ])
-    register(1, "eurachem_quam_2012_a5", "Eurachem QUAM 2012 - Esempio A5 (Cadmio AAS)", "Norma / Guida", "01_Eurachem_A5", vref, "u(c0) mg/L", f"B{r_ux}", f"C{r+6}", "0.0000")
+    # La riga 5 della tabella di verifica (r+2 = prima riga check, +4 = riga u(c0))
+    register(1, "eurachem_quam_2012_a5", "Eurachem QUAM 2012 - Esempio A5 (Cadmio AAS)", "Norma / Guida", "01_Eurachem_A5", vref, "u(c0) mg/L", f"B{r_ux_eur}", f"C{r+6}", "0.0000")
 
     # =========================================================================
     # 02. Unichim 179/1 - Shapiro-Wilk
@@ -440,8 +477,10 @@ def build_workbook():
     _, vref, _, _ = add_check_table(ws, r, [
         ("Mediana", f"=B{r_med_target}", 0.74, "rel", 0.01, "0.0000"),
         ("MAD", f"=B{r_mad_target}", 0.02, "rel", 0.01, "0.0000"),
-        ("Statistica Huber per 0.63", f"=D{h_start+10}", 4.5, "gt", 4.5, "0.000"),
-        ("Statistica Huber per 0.64", f"=D{h_start+11}", 4.5, "gt", 4.5, "0.000"),
+        ("Statistica Huber per 0,63", f"=D{h_start+10}", 5.5, "rel", 0.01, "0.000"),
+        ("Statistica Huber per 0,64", f"=D{h_start+11}", 5.0, "rel", 0.01, "0.000"),
+        ("Esito anomalia 0,63 (soglia > 4,5)", f"=F{h_start+10}", "ANOMALO", "exact_text", 0, "@"),
+        ("Esito anomalia 0,64 (soglia > 4,5)", f"=F{h_start+11}", "ANOMALO", "exact_text", 0, "@"),
     ])
     register(3, "unichim_179_1_huber_test", "Unichim 179/1 - Test di Huber (Mediana e MAD)", "Norma / Guida", "03_Unichim_Huber", vref, "MAD", f"B{r_mad_target}", f"C{r+3}", "0.0000")
 
@@ -467,7 +506,7 @@ def build_workbook():
         r += 1
     r += 1
     r = add_section(ws, r, "Calcolo Passo-Passo Test di Grubbs")
-    r_susp = r; r = add_kv_row(ws, r, "Valore sospetto (x_sosp)", 0.63, "-", "Valore minimo della serie", True, "0.00")
+    r_susp = r; r = add_kv_row(ws, r, "Valore sospetto (minimo)", f"=MIN(B{g1_start}:B{g1_end})", "-", "Dato minimo della serie (0,63)", False, "0.00")
     r_gc = r; r = add_kv_row(ws, r, "G critico (n=12, alpha=5% due code)", 2.412, "-", "Tabella Unichim 179/1 / ISO 5725-2", True, "0.000")
     r_m = r; r = add_kv_row(ws, r, "Media campionaria", f"=AVERAGE(B{g1_start}:B{g1_end})", "-", "MEDIA dei 12 dati", False, "0.00000")
     r_sd = r; r = add_kv_row(ws, r, "Deviazione standard campionaria (s)", f"=STDEV(B{g1_start}:B{g1_end})", "-", "DEV.ST (denominatore n-1)", False, "0.00000")
@@ -601,8 +640,8 @@ def build_workbook():
         ws,
         "08. JCGM 100:2008 (GUM) - Allegato H.1.6: Welch-Satterthwaite (Blocchetto Pianparallelo)",
         "gum_h1_6_welch_satterthwaite", "Incertezza Estesa", "Norma / Guida pubblicata",
-        "JCGM 100:2008 (GUM), Allegato H.1 (Tabella H.1 e par. H.1.6) e Tabella G.2 (p=95%)",
-        "Calcolo di u_c, v_eff (troncato per difetto a 16 come in GUM H.1.6) e k al 95% (2,120 da Tabella G.2)."
+        "JCGM 100:2008 (GUM), Allegato H.1 (Tabella H.1 e par. H.1.6), Allegato G (G.4.1 Nota 1 e Tabella G.2, p=95%)",
+        "Calcolo di u_c, v_eff (troncato per difetto a 16 secondo GUM G.4.1 Nota 1 / H.1.6) e k al 95% (2,120 da Tabella G.2)."
     )
     r = add_section(ws, r, "Contributi di Incertezza Pubblicati (GUM Tabella H.1)")
     r = add_table_header(ws, r, ["Contributo", "u_i (nm)", "Gradi libertà v_i", "u_i^2 (nm^2)", "u_i^4 / v_i (nm^4)", "Note"])
@@ -625,7 +664,7 @@ def build_workbook():
     r = add_section(ws, r, "Aggregazione Welch-Satterthwaite e Fattore k (95%)")
     r_uc = r; r = add_kv_row(ws, r, "Incertezza composta u_c", f"=SQRT(SUM(D{g_start}:D{g_end}))", "nm", "RADQ(somma u_i^2) -> GUM arrotonda a 32 nm", False, "0.00")
     r_vraw = r; r = add_kv_row(ws, r, "Gradi libertà effettivi v_eff (esatto)", f"=(B{r_uc}^4)/SUM(E{g_start}:E{g_end})", "-", "u_c^4 / somma(u_i^4 / v_i)", False, "0.00")
-    r_vint = r; r = add_kv_row(ws, r, "v_eff troncato per difetto (GUM G.4.2)", f"=INT(B{r_vraw})", "-", "Coincide esattamente con 16 (GUM H.1.6)", False, "0")
+    r_vint = r; r = add_kv_row(ws, r, "v_eff troncato per difetto (GUM G.4.1 Nota 1)", f"=INT(B{r_vraw})", "-", "Coincide esattamente con 16 (JCGM 100:2008, par. H.1.6)", False, "0")
     r_k = r; r = add_kv_row(ws, r, "Fattore di copertura k (t_95, v=16)", 2.120, "-", "GUM Tabella G.2 (p=95%, v=16)", True, "0.000")
     r_U = r; r = add_kv_row(ws, r, "Incertezza Estesa U_95", f"=B{r_k}*B{r_uc}", "nm", "k * u_c", False, "0.00")
 
@@ -1005,7 +1044,7 @@ def build_workbook():
     r_a = r; r = add_kv_row(ws, r, "Intercetta a", f"=INTERCEPT(C{p18_s}:C{p18_e},B{p18_s}:B{p18_e})", "-", "INTERCEPT", False, "0.00000")
     r_syx = r; r = add_kv_row(ws, r, "s_yx", f"=STEYX(C{p18_s}:C{p18_e},B{p18_s}:B{p18_e})", "-", "STEYX", False, "0.00000")
     r_yp = r; r = add_kv_row(ws, r, "y predetto per x_k", f"=B{r_b}*B{r_xk}+B{r_a}", "-", "b*x_k + a", False, "0.0000")
-    r_uxr = r; r = add_kv_row(ws, r, "u_x da Retta (orig.)", f"=(B{r_syx}/ABS(B{r_b}))*SQRT(1+1/COUNT(B{p18_s}:B{p18_e})+((B{r_yp}-AVERAGE(C{p18_s}:C{p18_e}))^2)/((B{r_b}^2)*DEVSQ(B{p18_s}:B{p18_e})))", "conc", "Formula standard OLS", False, "0.0000")
+    r_uxr = r; r = add_kv_row(ws, r, "u_x da Retta (orig.)", f"=(B{r_syx}/ABS(B{r_b}))*SQRT(1+1/COUNT(B{p18_s}:B{p18_e})+((B{r_yp}-AVERAGE(C{p18_s}:C{p18_e}))^2)/((B{r_b}^2)*DEVSQ(B{p18_s}:B{p18_e})))", "conc", "Manuale Tecnico §3.1 (equivalente a Eurachem QUAM 2012 App. E.4)", False, "0.0000")
     r_uicvh = r; r = add_kv_row(ws, r, "u_ICV (caso alto 10%)", f"=((B{r_ih}/SQRT(3))/100)*ABS(B{r_xk})", "conc", "(10/RADQ(3))% * 25", False, "0.0000")
     r_ufh = r; r = add_kv_row(ws, r, "u_finale (ICV alto)", f"=MAX(B{r_uxr},B{r_uicvh})", "conc", "MAX(u_retta, u_ICV)", False, "0.0000")
     r_urh = r; r = add_kv_row(ws, r, "u_finale % (ICV alto)", f"=(B{r_ufh}/ABS(B{r_xk}))*100", "%", "(u_finale / x_k) * 100", False, "0.0000")
