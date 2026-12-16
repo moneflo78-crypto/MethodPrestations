@@ -495,9 +495,10 @@ Per facilitare la manutenzione e l'aggiunta di futuri casi normativi o calcoli s
 | 4 | `js/render.js` | Tutte le funzioni di disegno dell'interfaccia utente (`render*`) e il cambio schede. |
 | 5 | `js/calculations.js` | Calcoli di laboratorio: campioni e SST, taratura (retta e fattore di risposta), preparazione/diluizioni/spike, criteri di incertezza garantita e incertezza estesa. |
 | 6 | `js/libraries-and-projects.js` | Gestione archivi (vetreria, pipette, bilance, metodi) e ciclo di vita dei file di progetto (nuovo, apri, salva, duplica, rinomina, recenti). |
-| 7 | `js/reports.js` | Generazione dei report singoli e multi-progetto nei formati PDF, Excel e Word. |
-| 8 | `js/validation.js` | Motore della scheda *Verifica Validazione* ed esportazione del Verbale di Validazione in PDF e Word. |
-| 9 | `script.js` | Punto di avvio dell'applicazione (`main()`) e collegamento dei pulsanti ed eventi dell'interfaccia. |
+| 7 | `js/calibration-atlas.js` | **Atlante dei Dati di Taratura (Tappa 1):** schedario per categoria (CRM, pipette, bilance, vetreria, altri strumenti), storico certificati, semafori scadenze automatici, importazione da librerie ed esportazione registro Excel offline. |
+| 8 | `js/reports.js` | Generazione dei report singoli e multi-progetto nei formati PDF, Excel e Word. |
+| 9 | `js/validation.js` | Motore della scheda *Verifica Validazione* ed esportazione del Verbale di Validazione in PDF e Word. |
+| 10 | `script.js` | Punto di avvio dell'applicazione (`main()`) e collegamento dei pulsanti ed eventi dell'interfaccia. |
 
 **Note di manutenzione:**
 - Tutti i file della cartella `js/` vengono inclusi automaticamente nella pubblicazione su GitHub Pages (`.github/workflows/pages.yml`) e verificati dal controllore automatico (`.github/workflows/ci-validation.yml`).

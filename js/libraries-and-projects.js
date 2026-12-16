@@ -103,9 +103,13 @@ function actionImportLibraries(event) {
                     pipettes: loadedLibraries.pipettes,   // Sempre presente (validato sopra)
                     balances: ensureSection('balances', deepCopy(DEFAULT_BALANCES_LIBRARY)),
                     methods: ensureSection('methods', deepCopy(DEFAULT_METHODS_LIBRARY)),
+                    calibrationAtlas: ensureSection('calibrationAtlas', deepCopy(DEFAULT_CALIBRATION_ATLAS)),
                     // Mantieni la revisione del file importato se esiste, altrimenti aggiornala
                     revision: loadedLibraries.revision || new Date().toISOString()
                 };
+                if (!mergedLibraries.calibrationAtlas || !Array.isArray(mergedLibraries.calibrationAtlas.assets)) {
+                    mergedLibraries.calibrationAtlas = deepCopy(DEFAULT_CALIBRATION_ATLAS);
+                }
 
                 appState.libraries = mergedLibraries;
                 setDirty();
@@ -159,6 +163,12 @@ function actionLoadLibraries() {
                 // Se la libreria dei metodi non esiste nei dati salvati, la inizializza.
                 if (!loadedLibraries.methods) {
                     loadedLibraries.methods = deepCopy(DEFAULT_METHODS_LIBRARY);
+                }
+                if (!loadedLibraries.balances) {
+                    loadedLibraries.balances = deepCopy(DEFAULT_BALANCES_LIBRARY);
+                }
+                if (!loadedLibraries.calibrationAtlas || !Array.isArray(loadedLibraries.calibrationAtlas.assets)) {
+                    loadedLibraries.calibrationAtlas = deepCopy(DEFAULT_CALIBRATION_ATLAS);
                 }
 
                 // Merge missing default items (e.g. Class A Cylinders)

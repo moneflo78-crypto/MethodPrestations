@@ -198,25 +198,41 @@ const choiceModal = {
     }
 };
 
+const DEFAULT_CALIBRATION_ATLAS = {
+    schemaVersion: 1,
+    expiryWarningDays: 30,
+    assets: []
+};
+
 const formModal = {
     backdrop: document.getElementById('form-modal-backdrop'),
     content: document.getElementById('form-modal-content'),
     title: document.getElementById('form-modal-title'),
     body: document.getElementById('form-modal-body'),
     footer: document.getElementById('form-modal-footer'),
-    show({ title, bodyHTML, buttons }) {
+    show({ title, bodyHTML, buttons, wide = false, onOpen = null, onConfirmValidate = null }) {
         return new Promise(resolve => {
             this.title.textContent = title;
             this.body.innerHTML = bodyHTML;
             this.footer.innerHTML = '';
 
+            if (this.content) {
+                this.content.classList.toggle('modal-content-wide', Boolean(wide));
+            }
+            this.body.classList.toggle('atlas-modal-body', Boolean(wide));
+
             const clickHandler = async (isConfirm) => {
+                if (isConfirm && typeof onConfirmValidate === 'function') {
+                    const valid = onConfirmValidate(this.body);
+                    if (!valid) return;
+                }
                 await this.hide();
                 resolve(isConfirm); // Only resolve with a boolean
             };
 
             buttons.forEach(btn => {
                 const buttonEl = document.createElement('button');
+                buttonEl.type = 'button';
                 buttonEl.textContent = btn.text;
                 buttonEl.className = btn.class;
                 buttonEl.onclick = () => clickHandler(btn.isConfirm);
@@ -225,6 +241,10 @@ const formModal = {
 
             this.backdrop.classList.remove('hidden');
             setTimeout(() => this.backdrop.classList.remove('opacity-0'), 10);
+
+            if (typeof onOpen === 'function') {
+                onOpen(this.body);
+            }
         });
     },
     hide() {
@@ -232,6 +252,10 @@ const formModal = {
             this.backdrop.classList.add('opacity-0');
             setTimeout(() => {
                 this.backdrop.classList.add('hidden');
+                if (this.content) {
+                    this.content.classList.remove('modal-content-wide');
+                }
+                this.body.classList.remove('atlas-modal-body');
                 resolve();
             }, 300);
         });
@@ -296,10 +320,14 @@ function getInitialAppState() {
         version: '1.3.0',
         ui: {
             activeTab: 'frontespizio',
-            activeLibrarySubTab: 'vetreria', // 'vetreria', 'pipette', 'bilance', 'metodi', 'criteri'
+            activeLibrarySubTab: 'vetreria', // 'vetreria', 'pipette', 'bilance', 'metodi', 'atlante', 'criteri'
             activeReportSubTab: 'report-progetto',
             currentFileName: null,
-            showGuaranteedUncertainty: false
+            showGuaranteedUncertainty: false,
+            atlasCategoryFilter: 'all',
+            atlasStatusFilter: 'all',
+            atlasSearch: '',
+            atlasExpandedAssetId: null
         },
         project: {
             projectName: 'Nuovo Progetto',
@@ -327,7 +355,8 @@ function getInitialAppState() {
             glassware: deepCopy(DEFAULT_GLASSWARE_LIBRARY),
             pipettes: deepCopy(DEFAULT_PIPETTE_LIBRARY),
             balances: deepCopy(DEFAULT_BALANCES_LIBRARY),
-            methods: deepCopy(DEFAULT_METHODS_LIBRARY)
+            methods: deepCopy(DEFAULT_METHODS_LIBRARY),
+            calibrationAtlas: deepCopy(DEFAULT_CALIBRATION_ATLAS)
         },
         calibration: {
             max_rsd_icv: null, // NUOVO CAMPO OPZIONALE
