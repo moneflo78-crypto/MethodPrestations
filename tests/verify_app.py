@@ -586,10 +586,61 @@ def run_checks() -> int:
                 page.get_by_role("button", name="Annulla").click()
                 page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
 
+            # 7k. Sincronizzazione controllata singola (Tappa 3): Bilancia_Analitica PDF -> Libreria Bilance
+            sync_all_label_before = page.locator("#btn-atlas-sync-all").inner_text()
+            assert "(2)" in sync_all_label_before, (
+                f"Atteso contatore (2) sul pulsante Sincronizza Librerie (Bilancia + Pipetta), trovato: {sync_all_label_before}"
+            )
+            bal_row = page.locator("#atlas-assets-table tr", has_text="Bilancia_Analitica").first
+            assert "Da aggiornare in Libreria" in bal_row.inner_text(), (
+                "Badge 'Da aggiornare in Libreria' mancante per Bilancia_Analitica dopo import PDF."
+            )
+            bal_row.locator("button[data-atlas-action='sync-library']").click()
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            diff_modal_text = page.locator("#form-modal-body").inner_text()
+            assert "0.000082" in diff_modal_text and "0.00027" in diff_modal_text, (
+                f"Tabella Prima/Dopo bilancia non mostra vecchio e nuovo alpha: {diff_modal_text[:400]}"
+            )
+            page.get_by_role("button", name="Applica alla Libreria").click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+            synced_bal = page.evaluate("() => appState.libraries.balances['Bilancia_Analitica']")
+            assert abs(synced_bal["alpha"] - 0.00027) < 1e-9 and abs(synced_bal["beta"] - 7.13e-6) < 1e-10, (
+                f"Libreria Bilance non aggiornata dopo sincronizzazione: {synced_bal}"
+            )
+            assert "Allineata (Bilancia_Analitica)" in page.locator("#atlas-assets-table").inner_text(), (
+                "Badge 'Allineata (Bilancia_Analitica)' non aggiornato dopo sincronizzazione."
+            )
+
+            # 7l. Sincronizzazione multipla (Tappa 3): creazione nuova voce PIP-1000-NEW in Libreria Pipette
+            sync_all_label_mid = page.locator("#btn-atlas-sync-all").inner_text()
+            assert "(1)" in sync_all_label_mid, (
+                f"Atteso contatore (1) residuo sul pulsante Sincronizza Librerie, trovato: {sync_all_label_mid}"
+            )
+            page.click("#btn-atlas-sync-all")
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            batch_modal_text = page.locator("#form-modal-body").inner_text()
+            assert "PIP-1000-NEW" in batch_modal_text and "Crea nuova voce" in batch_modal_text, (
+                f"PIP-1000-NEW non presente nella modale di sincronizzazione multipla: {batch_modal_text[:400]}"
+            )
+            page.get_by_role("button", name="Applica Selezionati").click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+            synced_pip = page.evaluate("() => appState.libraries.pipettes['PIP-1000-NEW']")
+            assert synced_pip is not None and len(synced_pip.get("calibrationPoints", [])) == 3, (
+                f"Pipetta PIP-1000-NEW non creata correttamente in Libreria Pipette: {synced_pip}"
+            )
+            assert page.locator("#btn-atlas-sync-all").inner_text().strip() == "Sincronizza Librerie", (
+                "Contatore pendenti non azzerato dopo sincronizzazione multipla."
+            )
+            # Verifica visiva nella scheda Libreria Pipette
+            page.click("#subtab-pipette")
+            assert "PIP-1000-NEW" in page.locator("#pipette-library-table").inner_text(), (
+                "PIP-1000-NEW non visibile nella tabella della Libreria Pipette."
+            )
+
             print(
-                f"  OK - Atlante Tarature (Tappa 1 + Tappa 2 Lettura PDF offline) verificato "
+                f"  OK - Atlante Tarature (Tappa 1 + 2 + 3) verificato offline "
                 f"(importazione, storico, semafori, filtri, export {atlas_dl.suggested_filename}, "
-                f"lettura PDF Bilancia/CRM/Pipetta/Scansione e persistenza)."
+                f"lettura PDF Bilancia/CRM/Pipetta/Scansione, sincronizzazione controllata Librerie e persistenza)."
             )
 
             # 8. Verifica assenza errori JavaScript e richieste esterne
