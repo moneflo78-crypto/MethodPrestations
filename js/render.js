@@ -663,6 +663,10 @@ function renderLibraries() {
             })
             .join('');
     }
+
+    if (typeof renderCalibrationAtlas === 'function') {
+        renderCalibrationAtlas();
+    }
 }
 
 function renderLibraryTabs() {
@@ -674,6 +678,8 @@ function renderLibraryTabs() {
     document.getElementById('subcontent-pipette').classList.toggle('hidden', activeSubTab !== 'pipette');
     document.getElementById('subcontent-bilance').classList.toggle('hidden', activeSubTab !== 'bilance');
     document.getElementById('subcontent-metodi').classList.toggle('hidden', activeSubTab !== 'metodi');
+    const atlanteEl = document.getElementById('subcontent-atlante');
+    if (atlanteEl) atlanteEl.classList.toggle('hidden', activeSubTab !== 'atlante');
     document.getElementById('subcontent-criteri').classList.toggle('hidden', activeSubTab !== 'criteri');
 }
 

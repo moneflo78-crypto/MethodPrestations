@@ -104,3 +104,115 @@ body { font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Sego
 .toast-close:hover {
     opacity: 1;
 }
+
+/* ============================================================================
+   ATLANTE DEI DATI DI TARATURA (Tappa 1)
+   ============================================================================ */
+.modal-content-wide {
+    max-width: 46rem !important;
+}
+.atlas-modal-body {
+    max-height: 68vh;
+    overflow-y: auto;
+    padding-right: 0.25rem;
+}
+.atlas-status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.2rem 0.6rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+.atlas-status-dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    display: inline-block;
+    flex-shrink: 0;
+}
+.atlas-status-valid {
+    background-color: #dcfce7;
+    color: #166534;
+    border: 1px solid #86efac;
+}
+.atlas-status-valid .atlas-status-dot { background-color: #16a34a; }
+
+.atlas-status-expiring {
+    background-color: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fcd34d;
+}
+.atlas-status-expiring .atlas-status-dot { background-color: #d97706; }
+
+.atlas-status-expired {
+    background-color: #fee2e2;
+    color: #991b1b;
+    border: 1px solid #fca5a5;
+}
+.atlas-status-expired .atlas-status-dot { background-color: #dc2626; }
+
+.atlas-status-none {
+    background-color: #f3f4f6;
+    color: #4b5563;
+    border: 1px solid #d1d5db;
+}
+.atlas-status-none .atlas-status-dot { background-color: #6b7280; }
+
+.atlas-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 0.75rem;
+}
+.atlas-kpi-card {
+    border-radius: 0.5rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid #e5e7eb;
+    background-color: #ffffff;
+}
+.atlas-kpi-valid    { background-color: #f0fdf4; border-color: #bbf7d0; }
+.atlas-kpi-expiring { background-color: #fffbeb; border-color: #fde68a; }
+.atlas-kpi-expired  { background-color: #fef2f2; border-color: #fecaca; }
+.atlas-kpi-none     { background-color: #f9fafb; border-color: #e5e7eb; }
+
+.atlas-category-pill {
+    display: inline-block;
+    padding: 0.15rem 0.55rem;
+    border-radius: 0.375rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    background-color: #eef2ff;
+    color: #3730a3;
+}
+.atlas-history-panel {
+    background-color: #f8fafc;
+    border-top: 1px solid #e2e8f0;
+}
+.atlas-cert-card {
+    background-color: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.5rem;
+    padding: 0.75rem 1rem;
+}
+.atlas-cert-card-active {
+    border-left: 4px solid #2563eb;
+    background-color: #f8fbff;
+}
+.atlas-table td {
+    vertical-align: top;
+}
+.atlas-grid-4 {
+    display: grid;
+    grid-template-columns: repeat(1, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+@media (min-width: 768px) {
+    .atlas-grid-4 {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+

@@ -81,7 +81,7 @@ def run_checks() -> int:
 
             page.route("**/*", enforce_offline)
 
-            print(f"[1/7] Apertura applicazione offline su {url}...")
+            print(f"[1/8] Apertura applicazione offline su {url}...")
             page.goto(url, wait_until="networkidle", timeout=60000)
 
             assert len(blocked_external_requests) == 0, (
@@ -113,7 +113,7 @@ def run_checks() -> int:
             print("  OK - Avvio pulito 100% offline e tutte le librerie locali caricate.")
 
             # 2. Esecuzione completa della batteria di validazione
-            print("[2/7] Esecuzione della batteria completa di validazione (offline)...")
+            print("[2/8] Esecuzione della batteria completa di validazione (offline)...")
             page.click("#tab-validazione")
             page.click("#run-all-validation-btn")
             page.locator("#validation-suite-results-container").wait_for(state="visible", timeout=15000)
@@ -207,7 +207,7 @@ def run_checks() -> int:
             print(f"  OK - Tutti i test di validazione superati offline e {len(xlsx_sheets)} schede Excel verificate.")
 
             # 3. Verifica esportazione Verbale di Validazione in PDF e Word (offline)
-            print("[3/7] Verifica esportazione Verbale di Validazione PDF e Word (offline)...")
+            print("[3/8] Verifica esportazione Verbale di Validazione PDF e Word (offline)...")
             with page.expect_download(timeout=15000) as pdf_dl_info:
                 page.click("#btn-export-validation-pdf")
             pdf_download = pdf_dl_info.value
@@ -236,7 +236,7 @@ def run_checks() -> int:
             )
 
             # 4. Verifica salvataggio automatico della bozza, ripristino ed escaping HTML
-            print("[4/7] Verifica salvataggio automatico bozza e ripristino...")
+            print("[4/8] Verifica salvataggio automatico bozza e ripristino...")
             page.click("#tab-frontespizio")
             test_name = "Verifica CI <b>Sicurezza</b>"
             test_obj = "Controllo automatico salvataggio bozza"
@@ -280,7 +280,7 @@ def run_checks() -> int:
             print("  OK - Salvataggio automatico, ripristino e pulizia verificati.")
 
             # 5. Verifica Retta dei Minimi Quadrati (riattivata)
-            print("[5/7] Verifica calcolatore Retta dei Minimi Quadrati...")
+            print("[5/8] Verifica calcolatore Retta dei Minimi Quadrati...")
             page.click("#tab-taratura")
             page.click("#btn-select-regression")
             page.locator("#regression-calculator").wait_for(state="visible", timeout=5000)
@@ -305,7 +305,7 @@ def run_checks() -> int:
             print("  OK - Retta dei Minimi Quadrati e cambio metodo verificati.")
 
             # 6. Verifica notifiche moderne non bloccanti (Toast) al posto dei vecchi alert()
-            print("[6/7] Verifica notifiche moderne non bloccanti (Toast)...")
+            print("[6/8] Verifica notifiche moderne non bloccanti (Toast)...")
             native_dialogs: list[str] = []
             page.on("dialog", lambda d: native_dialogs.append(d.type))
             page.click("#tab-report-progetto")
@@ -319,8 +319,132 @@ def run_checks() -> int:
             toast_locator.wait_for(state="detached", timeout=5000)
             print("  OK - Notifiche toast non bloccanti verificate (nessun vecchio alert).")
 
-            # 7. Verifica assenza errori JavaScript e richieste esterne
-            print("[7/7] Verifica assenza errori JavaScript e isolamento offline...")
+            # 7. Verifica Atlante dei Dati di Taratura (Tappa 1: schede, storico, semafori, export Excel, persistenza)
+            print("[7/8] Verifica Atlante dei Dati di Taratura (offline)...")
+            from datetime import date, timedelta
+
+            page.click("#tab-librerie")
+            page.click("#subtab-atlante")
+            page.locator("#subcontent-atlante").wait_for(state="visible", timeout=5000)
+
+            # 7a. Importazione rapida da libreria Bilance
+            page.click("#btn-atlas-populate-libraries")
+            page.locator("#multi-choice-modal-backdrop").wait_for(state="visible", timeout=5000)
+            page.check("#modal-choice-balances")
+            page.get_by_role("button", name="Importa Selezionate").click()
+            page.locator("#multi-choice-modal-backdrop").wait_for(state="hidden", timeout=5000)
+            assert "Bilancia_Analitica" in page.locator("#atlas-assets-table").inner_text(), (
+                "Importazione Bilance nell'Atlante non riuscita."
+            )
+
+            # 7b. Creazione scheda CRM + certificato scaduto + rinnovo valido (verifica storico 2 e passaggio rosso->verde)
+            page.click("#btn-atlas-add-asset")
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            page.select_option("#atlas-field-category", "crm")
+            page.fill("#atlas-field-code", "CRM-CD-1000")
+            page.fill("#atlas-field-name", "Standard Cadmio 1000 mg/L")
+            page.fill("#atlas-field-serial", "LOT-2026-A")
+            page.get_by_role("button", name="Crea Scheda").click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
+            today = date.today()
+            expired_issue = (today - timedelta(days=400)).isoformat()
+            expired_exp = (today - timedelta(days=15)).isoformat()
+            valid_issue = (today - timedelta(days=5)).isoformat()
+            valid_exp = (today + timedelta(days=180)).isoformat()
+            expiring_issue = (today - timedelta(days=300)).isoformat()
+            expiring_exp = (today + timedelta(days=10)).isoformat()
+
+            # Aggiunge certificato scaduto al CRM
+            page.locator("#atlas-assets-table tr", has_text="CRM-CD-1000").locator("button[data-atlas-action='add-cert']").first.click()
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            page.fill("#atlas-cert-number", "CERT-CRM-2024")
+            page.fill("#atlas-cert-issuer", "Produttore CRM Certificato")
+            page.fill("#atlas-cert-issue", expired_issue)
+            page.fill("#atlas-cert-expiry", expired_exp)
+            page.fill("#atlas-m-crm-val", "1000")
+            page.fill("#atlas-m-crm-unc", "5")
+            page.get_by_role("button", name="Registra Certificato").click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+            assert "Scaduto da 15 giorni" in page.locator("#atlas-assets-table").inner_text(), (
+                "Semaforo rosso 'Scaduto' non visualizzato per il certificato scaduto."
+            )
+
+            # Aggiunge rinnovo valido sullo stesso CRM -> ora deve risultare Valido e Storico (2)
+            page.locator("#atlas-assets-table tr", has_text="CRM-CD-1000").locator("button[data-atlas-action='add-cert']").first.click()
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            page.fill("#atlas-cert-number", "CERT-CRM-2026")
+            page.fill("#atlas-cert-issuer", "Produttore CRM Certificato")
+            page.fill("#atlas-cert-issue", valid_issue)
+            page.fill("#atlas-cert-expiry", valid_exp)
+            page.fill("#atlas-m-crm-val", "1000")
+            page.fill("#atlas-m-crm-unc", "4")
+            page.get_by_role("button", name="Registra Certificato").click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+            atlas_text = page.locator("#atlas-assets-table").inner_text()
+            assert "Valido (180 gg)" in atlas_text and "CERT-CRM-2026" in atlas_text and "CERT-CRM-2024" in atlas_text, (
+                "Storico e stato attivo del CRM non aggiornati correttamente dopo il rinnovo."
+            )
+
+            # 7c. Creazione Altro Strumento (Termometro) con scadenza entro 10 gg (semaforo giallo)
+            page.click("#btn-atlas-add-asset")
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            page.select_option("#atlas-field-category", "instrument")
+            page.fill("#atlas-field-instrument-type", "Termometro")
+            page.fill("#atlas-field-code", "TERM-01")
+            page.fill("#atlas-field-name", "Termometro Digitale Riferimento")
+            page.get_by_role("button", name="Crea Scheda").click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
+            page.locator("#atlas-assets-table tr", has_text="TERM-01").locator("button[data-atlas-action='add-cert']").first.click()
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            page.fill("#atlas-cert-number", "LAT-045-2025")
+            page.fill("#atlas-cert-issuer", "Centro LAT 045")
+            page.fill("#atlas-cert-issue", expiring_issue)
+            page.fill("#atlas-cert-expiry", expiring_exp)
+            page.fill("#atlas-m-inst-range", "-10 ÷ +100 °C")
+            page.fill("#atlas-m-inst-unc", "± 0,2 °C (k=2)")
+            page.get_by_role("button", name="Registra Certificato").click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+            assert "Scade tra 10 giorni" in page.locator("#atlas-assets-table").inner_text(), (
+                "Semaforo giallo 'In scadenza' non visualizzato per il termometro."
+            )
+
+            # 7d. Filtro per stato 'expiring' mostra solo TERM-01
+            page.select_option("#atlas-filter-status", "expiring")
+            filtered_text = page.locator("#atlas-assets-table").inner_text()
+            assert "TERM-01" in filtered_text and "CRM-CD-1000" not in filtered_text, (
+                "Filtro stato scadenza nell'Atlante non funzionante."
+            )
+            page.select_option("#atlas-filter-status", "all")
+
+            # 7e. Esportazione Registro Excel dell'Atlante offline
+            with page.expect_download(timeout=15000) as atlas_dl_info:
+                page.click("#btn-atlas-export-excel")
+            atlas_dl = atlas_dl_info.value
+            atlas_xlsx_path = Path(atlas_dl.path())
+            assert atlas_dl.suggested_filename.startswith("Atlante_Tarature_") and atlas_dl.suggested_filename.endswith(".xlsx")
+            atlas_sheets = read_xlsx_sheet_names(atlas_xlsx_path)
+            assert "Riepilogo_Attivi" in atlas_sheets and "Storico_Certificati" in atlas_sheets, (
+                f"Fogli attesi mancanti nel Registro Excel dell'Atlante: {atlas_sheets}"
+            )
+
+            # 7f. Persistenza dopo ricaricamento pagina (localStorage delle librerie)
+            page.evaluate("() => { isDirty = false; localStorage.removeItem('unccalib_autosave_draft'); }")
+            page.reload(wait_until="networkidle", timeout=60000)
+            page.click("#tab-librerie")
+            page.click("#subtab-atlante")
+            reloaded_text = page.locator("#atlas-assets-table").inner_text()
+            assert "CRM-CD-1000" in reloaded_text and "TERM-01" in reloaded_text and "Bilancia_Analitica" in reloaded_text, (
+                "Dati dell'Atlante Tarature non persistiti correttamente in localStorage dopo il ricaricamento."
+            )
+            print(
+                f"  OK - Atlante Tarature verificato offline (importazione, storico certificati, semafori, "
+                f"filtri, export {atlas_dl.suggested_filename} e persistenza)."
+            )
+
+            # 8. Verifica assenza errori JavaScript e richieste esterne
+            print("[8/8] Verifica assenza errori JavaScript e isolamento offline...")
             assert len(blocked_external_requests) == 0, (
                 f"Richieste esterne rilevate durante i test: {blocked_external_requests}"
             )

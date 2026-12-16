@@ -8,9 +8,10 @@
 //   4. js/render.js                — Disegno delle schermate e navigazione schede
 //   5. js/calculations.js          — Calcoli di laboratorio (campioni, taratura, incertezza)
 //   6. js/libraries-and-projects.js— Gestione archivi strumenti e file di progetto
-//   7. js/reports.js               — Esportazione report singoli e multi-progetto (PDF/Excel/Word)
-//   8. js/validation.js            — Motore di validazione e Verbale PDF/Word
-//   9. script.js (questo file)     — Avvio applicazione e collegamento pulsanti/eventi
+//   7. js/calibration-atlas.js     — Atlante dei dati di taratura, storico certificati e scadenze
+//   8. js/reports.js               — Esportazione report singoli e multi-progetto (PDF/Excel/Word)
+//   9. js/validation.js            — Motore di validazione e Verbale PDF/Word
+//  10. script.js (questo file)     — Avvio applicazione e collegamento pulsanti/eventi
 // =================================================================================
 
 // --- MAIN APP SETUP ---
@@ -18,6 +19,9 @@ function main() {
     actionLoadLibraries();
     renderRecentFiles();
     setupReportEventListeners();
+    if (typeof setupCalibrationAtlasEventListeners === 'function') {
+        setupCalibrationAtlasEventListeners();
+    }
 
     // --- Event Listeners Scheda Report Progetto ---
     document.getElementById('btn-export-pdf').addEventListener('click', () => actionGenerateReport('pdf'));
