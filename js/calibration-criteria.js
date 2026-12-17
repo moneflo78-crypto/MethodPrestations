@@ -680,25 +680,97 @@ function evaluateCalibrationAcceptability(asset, cert, profile, formalChecksInpu
             }
         }
 
-        // --- MATERIALI CRM (ISO 17034 + U_rel,CRM <= soglia) ---
+        // --- MATERIALI CRM (ISO 17034 + U_rel,CRM <= soglia su 1 o N componenti) ---
         if (asset.category === 'crm') {
-            const nomVal = m.nominalValue !== null && m.nominalValue !== '' && m.nominalValue !== undefined ? Number(m.nominalValue) : NaN;
-            const uncVal = m.uncertainty !== null && m.uncertainty !== '' && m.uncertainty !== undefined ? Math.abs(Number(m.uncertainty)) : NaN;
             const maxRelCrm = p.maxRelUncertaintyPercent !== null && p.maxRelUncertaintyPercent !== '' && p.maxRelUncertaintyPercent !== undefined ? Number(p.maxRelUncertaintyPercent) : NaN;
+            const comps = typeof getNormalizedCrmComponents === 'function' ? getNormalizedCrmComponents(m) : [];
 
             if (Number.isFinite(maxRelCrm) && maxRelCrm > 0) {
-                if (!Number.isFinite(nomVal) || nomVal <= 0 || !Number.isFinite(uncVal)) {
+                if (comps.length === 0) {
                     addCheck('Incertezza relativa CRM (U_rel%)', 'Valore o incertezza mancanti', `≤ ${maxRelCrm}%`, 'guard', 'Completa Valore certificato e Incertezza (±) nel certificato CRM.');
+                } else if (comps.length === 1) {
+                    const c = comps[0];
+                    if (!Number.isFinite(c.nominalValue) || c.nominalValue <= 0 || !Number.isFinite(c.uncertainty)) {
+                        addCheck('Incertezza relativa CRM (U_rel%)', 'Valore o incertezza mancanti', `≤ ${maxRelCrm}%`, 'guard', 'Completa Valore certificato e Incertezza (±) nel certificato CRM.');
+                    } else {
+                        const uRelPct = (c.uncertainty / c.nominalValue) * 100;
+                        const ok = uRelPct <= maxRelCrm + 1e-12;
+                        const compLabel = (c.name && c.name !== 'Componente certificato') ? ` (${c.name})` : '';
+                        addCheck(
+                            `Incertezza relativa certificata CRM${compLabel}`,
+                            `${uRelPct.toFixed(3)}% (${c.uncertainty} / ${c.nominalValue} ${c.unit || m.unit || ''})`,
+                            `≤ ${maxRelCrm}%`,
+                            ok ? 'pass' : 'fail',
+                            ok ? 'Incertezza relativa del CRM compatibile con il budget del metodo.' : `Incertezza relativa CRM (${uRelPct.toFixed(3)}%) superiore al limite (${maxRelCrm}%).`
+                        );
+                    }
                 } else {
-                    const uRelPct = (uncVal / nomVal) * 100;
-                    const ok = uRelPct <= maxRelCrm + 1e-12;
+                    const evaluated = comps.map((c, idx) => {
+                        const valid = Number.isFinite(c.nominalValue) && c.nominalValue > 0 && Number.isFinite(c.uncertainty);
+                        const uRelPct = valid ? (c.uncertainty / c.nominalValue) * 100 : null;
+                        const ok = valid ? (uRelPct <= maxRelCrm + 1e-12) : null;
+                        return { idx: idx + 1, comp: c, valid, uRelPct, ok };
+                    });
+                    const validItems = evaluated.filter(e => e.valid);
+                    const failedItems = evaluated.filter(e => e.valid && !e.ok);
+                    const incompleteItems = evaluated.filter(e => !e.valid);
+                    const passedCount = validItems.length - failedItems.length;
+
+                    let worstItem = null;
+                    let minURel = Infinity;
+                    for (const it of validItems) {
+                        if (it.uRelPct < minURel) minURel = it.uRelPct;
+                        if (!worstItem || it.uRelPct > worstItem.uRelPct) worstItem = it;
+                    }
+
+                    const globalOutcome = failedItems.length > 0 ? 'fail' : (incompleteItems.length > 0 ? 'guard' : 'pass');
+                    const measuredSummary = worstItem
+                        ? `Max ${worstItem.uRelPct.toFixed(3)}% (${worstItem.comp.name}) · Range ${minURel.toFixed(3)}%–${worstItem.uRelPct.toFixed(3)}%`
+                        : 'Valori incompleti';
+                    const detailSummary = failedItems.length > 0
+                        ? `${failedItems.length} componenti su ${comps.length} superano il limite U_rel ≤ ${maxRelCrm}% (${passedCount} conformi${incompleteItems.length ? `, ${incompleteItems.length} incompleti` : ''}).`
+                        : (incompleteItems.length > 0
+                            ? `${passedCount}/${comps.length} componenti conformi, ma ${incompleteItems.length} hanno valore o incertezza mancanti.`
+                            : `Tutti i ${comps.length} componenti certificati rispettano U_rel ≤ ${maxRelCrm}%.`);
+
                     addCheck(
-                        'Incertezza relativa certificata CRM',
-                        `${uRelPct.toFixed(3)}% (${uncVal} / ${nomVal} ${m.unit || ''})`,
+                        `Incertezza relativa CRM multi-componente (${comps.length} analiti)`,
+                        measuredSummary,
                         `≤ ${maxRelCrm}%`,
-                        ok ? 'pass' : 'fail',
-                        ok ? 'Incertezza relativa del CRM compatibile con il budget del metodo.' : `Incertezza relativa CRM (${uRelPct.toFixed(3)}%) superiore al limite (${maxRelCrm}%).`
+                        globalOutcome,
+                        detailSummary
                     );
+
+                    // Elenca esplicitamente eventuali componenti fuori limite o incompleti (fino a 15 righe di dettaglio)
+                    const issues = [...failedItems, ...incompleteItems];
+                    issues.slice(0, 15).forEach(it => {
+                        if (!it.valid) {
+                            addCheck(
+                                `Componente #${it.idx}: ${it.comp.name}`,
+                                'Dato mancante',
+                                `≤ ${maxRelCrm}%`,
+                                'guard',
+                                'Valore certificato o incertezza non compilati.'
+                            );
+                        } else {
+                            addCheck(
+                                `Componente #${it.idx}: ${it.comp.name}`,
+                                `${it.uRelPct.toFixed(3)}% (${it.comp.uncertainty} / ${it.comp.nominalValue} ${it.comp.unit || ''})`,
+                                `≤ ${maxRelCrm}%`,
+                                'fail',
+                                `Supera il limite del profilo (${maxRelCrm}%).`
+                            );
+                        }
+                    });
+                    if (issues.length > 15) {
+                        addCheck(
+                            `Altri ${issues.length - 15} componenti con anomalie`,
+                            `${issues.length} anomalie totali`,
+                            `≤ ${maxRelCrm}%`,
+                            failedItems.length > 0 ? 'fail' : 'guard',
+                            'Consulta la tabella completa dei componenti o il Verbale PDF per l\'elenco integrale.'
+                        );
+                    }
                 }
             }
         }
@@ -1606,6 +1678,74 @@ function generateMetrologicalConfirmationPdf(asset, cert) {
             ['Firma Responsabile', '___________________________________________   Data: ____ / ____ / ________']
         ]
     });
+    y = doc.lastAutoTable.finalY + 7;
+
+    // Allegato opzionale per CRM multi-componente (tabella integrale analiti certificati)
+    if (asset.category === 'crm' && typeof getNormalizedCrmComponents === 'function') {
+        const crmComps = getNormalizedCrmComponents(cert.metrology);
+        if (crmComps.length > 1) {
+            const prof = acc.profileId ? getAtlasCriteriaProfileById(acc.profileId) : null;
+            const maxRel = prof?.params?.maxRelUncertaintyPercent !== null && prof?.params?.maxRelUncertaintyPercent !== undefined
+                ? Number(prof.params.maxRelUncertaintyPercent)
+                : NaN;
+            if (y > 235) {
+                doc.addPage();
+                y = 20;
+            }
+            doc.setTextColor(31, 41, 55);
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(10);
+            doc.text(`Allegato — Componenti Certificati CRM (${crmComps.length} analiti)`, 14, y);
+            y += 3;
+
+            const compRows = crmComps.map((c, idx) => {
+                const valid = Number.isFinite(c.nominalValue) && c.nominalValue > 0 && Number.isFinite(c.uncertainty);
+                const uRelPct = valid ? (c.uncertainty / c.nominalValue) * 100 : null;
+                const valTxt = c.nominalValue !== null
+                    ? `${c.nominalValue}${c.uncertainty !== null ? ` +/- ${c.uncertainty}` : ''}`
+                    : '-';
+                let esito = '-';
+                if (Number.isFinite(maxRel) && maxRel > 0) {
+                    if (!valid) esito = 'INCOMPLETO';
+                    else esito = uRelPct <= maxRel + 1e-12 ? 'CONFORME' : 'NON CONFORME';
+                }
+                return [
+                    String(idx + 1),
+                    c.name || '-',
+                    c.cas || '-',
+                    valTxt,
+                    c.unit || cert.metrology?.unit || '',
+                    uRelPct !== null ? `${uRelPct.toFixed(3)}%` : '-',
+                    esito
+                ];
+            });
+
+            doc.autoTable({
+                startY: y,
+                margin: { left: 14, right: 14 },
+                theme: 'grid',
+                headStyles: { fillColor: [30, 58, 138], textColor: [255, 255, 255], fontSize: 7.5 },
+                styles: { fontSize: 7.2, cellPadding: 1.6, textColor: [31, 41, 55] },
+                columnStyles: {
+                    0: { halign: 'center', cellWidth: 9 },
+                    2: { cellWidth: 22 },
+                    4: { cellWidth: 16 },
+                    5: { halign: 'right', cellWidth: 16 },
+                    6: { fontStyle: 'bold', halign: 'center', cellWidth: 24 }
+                },
+                head: [['#', 'Componente / Analita', 'CAS', 'Valore +/- U', 'Unita', 'U rel %', 'Esito']],
+                body: compRows,
+                didParseCell: (data) => {
+                    if (data.section === 'body' && data.column.index === 6) {
+                        const raw = String(data.cell.raw || '');
+                        if (raw === 'CONFORME') data.cell.styles.textColor = [22, 101, 52];
+                        else if (raw === 'NON CONFORME') data.cell.styles.textColor = [153, 27, 27];
+                        else if (raw === 'INCOMPLETO') data.cell.styles.textColor = [146, 64, 14];
+                    }
+                }
+            });
+        }
+    }
 
     // Piè di pagina
     const totalPages = doc.internal.getNumberOfPages();

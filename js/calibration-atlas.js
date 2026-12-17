@@ -189,8 +189,34 @@ function summarizeCertificateMetrology(category, metrology) {
     if (!metrology || typeof metrology !== 'object') return '-';
     switch (category) {
         case 'crm': {
+            const comps = typeof getNormalizedCrmComponents === 'function' ? getNormalizedCrmComponents(metrology) : [];
             const parts = [];
-            if (metrology.nominalValue !== null && metrology.nominalValue !== undefined && metrology.nominalValue !== '') {
+            if (comps.length > 1) {
+                const uRels = comps
+                    .filter(c => Number.isFinite(c.nominalValue) && c.nominalValue > 0 && Number.isFinite(c.uncertainty))
+                    .map(c => (c.uncertainty / c.nominalValue) * 100);
+                let uRelTxt = '';
+                if (uRels.length > 0) {
+                    const minU = Math.min(...uRels);
+                    const maxU = Math.max(...uRels);
+                    uRelTxt = Math.abs(maxU - minU) < 0.005
+                        ? ` · U_rel ${maxU.toFixed(2)}%`
+                        : ` · U_rel ${minU.toFixed(2)}%–${maxU.toFixed(2)}%`;
+                }
+                const previewNames = comps.slice(0, 3).map(c => c.name).join(', ');
+                const moreSuffix = comps.length > 3 ? ', ...' : '';
+                parts.push(`${comps.length} componenti (${previewNames}${moreSuffix}${uRelTxt})`);
+            } else if (comps.length === 1) {
+                const c = comps[0];
+                const unit = c.unit ? ` ${c.unit}` : '';
+                const valTxt = (c.nominalValue !== null && c.uncertainty !== null)
+                    ? `${c.nominalValue} ± ${c.uncertainty}${unit}`
+                    : (c.nominalValue !== null ? `${c.nominalValue}${unit}` : '');
+                if (valTxt) {
+                    const labelPrefix = (c.name && c.name !== 'Componente certificato') ? `${c.name}: ` : '';
+                    parts.push(`${labelPrefix}${valTxt}`);
+                }
+            } else if (metrology.nominalValue !== null && metrology.nominalValue !== undefined && metrology.nominalValue !== '') {
                 const unit = metrology.unit ? ` ${metrology.unit}` : '';
                 if (metrology.uncertainty !== null && metrology.uncertainty !== undefined && metrology.uncertainty !== '') {
                     parts.push(`${metrology.nominalValue} ± ${metrology.uncertainty}${unit}`);
@@ -700,10 +726,55 @@ function renderCalibrationAtlas() {
                         const accMetaNote = isVerified
                             ? `<div class="text-xs text-gray-600 mt-1"><strong>Conferma metrologica:</strong> ${escapeHtml(acc.profileName || '-')} &middot; Verificato da ${escapeHtml(acc.verifiedBy || '-')} il ${formatItalianDate(acc.checkedAt)}${acc.decisionNote ? ` &mdash; <em>${escapeHtml(acc.decisionNote)}</em>` : ''}</div>`
                             : '';
+                        let crmComponentsDetailsHTML = '';
+                        if (asset.category === 'crm' && typeof getNormalizedCrmComponents === 'function') {
+                            const comps = getNormalizedCrmComponents(cert.metrology);
+                            if (comps.length > 0 && (comps.length > 1 || (comps[0].name && comps[0].name !== 'Componente certificato') || comps[0].cas)) {
+                                const rowsHtml = comps.map((comp, cIdx) => {
+                                    const uRel = (Number.isFinite(comp.nominalValue) && comp.nominalValue > 0 && Number.isFinite(comp.uncertainty))
+                                        ? `${((comp.uncertainty / comp.nominalValue) * 100).toFixed(3)}%`
+                                        : '-';
+                                    const valStr = comp.nominalValue !== null ? `${comp.nominalValue}${comp.uncertainty !== null ? ` ± ${comp.uncertainty}` : ''}` : '-';
+                                    const lotPur = [comp.lot, comp.purity].filter(Boolean).join(' / ') || '-';
+                                    return `
+                                        <tr>
+                                            <td class="text-gray-500">${cIdx + 1}</td>
+                                            <td class="font-medium text-gray-800">${escapeHtml(comp.name)}</td>
+                                            <td class="font-mono text-gray-600">${escapeHtml(comp.cas || '-')}</td>
+                                            <td class="font-mono text-gray-800">${escapeHtml(valStr)} ${escapeHtml(comp.unit || '')}</td>
+                                            <td class="font-mono font-semibold text-indigo-800">${escapeHtml(uRel)}</td>
+                                            <td class="font-mono text-gray-600">${escapeHtml(lotPur)}</td>
+                                        </tr>
+                                    `;
+                                }).join('');
+                                crmComponentsDetailsHTML = `
+                                    <details class="mt-2 border border-indigo-200 rounded bg-white p-2">
+                                        <summary class="cursor-pointer text-xs font-semibold text-indigo-800">
+                                            Visualizza tabella completa dei componenti certificati (${comps.length} ${comps.length === 1 ? 'componente' : 'componenti'})
+                                        </summary>
+                                        <div class="atlas-crm-comp-scroll mt-2">
+                                            <table class="atlas-crm-comp-table">
+                                                <thead>
+                                                    <tr>
+                                                        <th>#</th>
+                                                        <th>Componente / Analita</th>
+                                                        <th>CAS</th>
+                                                        <th>Valore ± U</th>
+                                                        <th>U rel %</th>
+                                                        <th>Lotto / Purezza</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>${rowsHtml}</tbody>
+                                            </table>
+                                        </div>
+                                    </details>
+                                `;
+                            }
+                        }
                         return `
                             <div class="atlas-cert-card ${isLatest ? 'atlas-cert-card-active' : ''}">
                                 <div class="flex flex-wrap justify-between items-start gap-2">
-                                    <div>
+                                    <div class="flex-1 min-w-0">
                                         <div class="flex flex-wrap items-center gap-2">
                                             ${isLatest ? '<span class="text-xs font-bold text-blue-700 uppercase">Certificato Attivo</span>' : '<span class="text-xs font-semibold text-gray-500 uppercase">Storico</span>'}
                                             <span class="font-mono text-sm font-semibold text-gray-800">${escapeHtml(cert.certificateNumber || '(Senza numero)')}</span>
@@ -721,6 +792,7 @@ function renderCalibrationAtlas() {
                                         ${accMetaNote}
                                         ${cert.notes ? `<div class="text-xs text-gray-600 mt-1"><strong>Note:</strong> ${escapeHtml(cert.notes)}</div>` : ''}
                                         ${sourcePdf ? `<div class="mt-1">${sourcePdf}</div>` : ''}
+                                        ${crmComponentsDetailsHTML}
                                     </div>
                                     <div class="flex flex-wrap items-center gap-2">
                                         <button type="button" data-atlas-action="verify-cert" data-asset-id="${escapeHtml(asset.id)}" data-cert-id="${escapeHtml(cert.id)}" class="text-xs atlas-btn-verify py-1 px-2 rounded-md">Verifica</button>
@@ -1061,37 +1133,99 @@ function buildPipettePointRowHTML(point = { volume: '', U_rel_percent: '', sysEr
     `;
 }
 
+const ATLAS_CRM_UNITS = ['mg/L', 'µg/L', 'µg/mL', 'mg/mL', 'ng/mL', 'g/L', '%', 'mg/kg', 'Altro'];
+
+function buildCrmComponentRowHTML(comp = {}, idx = 0, defaultUnit = 'mg/L') {
+    const valStr = (v) => (v !== '' && v !== undefined && v !== null ? escapeHtml(v) : '');
+    const uVal = comp.unit || defaultUnit || 'mg/L';
+    const unitOpts = ATLAS_CRM_UNITS.map(u => `<option value="${u}" ${u === uVal ? 'selected' : ''}>${u}</option>`).join('');
+    const numV = Number(comp.nominalValue);
+    const numU = Number(comp.uncertainty);
+    const uRelTxt = (Number.isFinite(numV) && numV > 0 && Number.isFinite(numU) && numU >= 0)
+        ? `${((numU / numV) * 100).toFixed(3)}%`
+        : '-';
+    const valIdAttr = idx === 0 ? ' id="atlas-m-crm-val"' : '';
+    const uncIdAttr = idx === 0 ? ' id="atlas-m-crm-unc"' : '';
+    return `
+        <tr class="atlas-crm-comp-row">
+            <td class="atlas-crm-row-idx text-xs text-gray-500 text-center">${idx + 1}</td>
+            <td><input type="text" class="w-full p-1 border border-gray-300 rounded text-xs bg-white atlas-crm-comp-name" value="${valStr(comp.name)}" placeholder="Es: Naphthalene"></td>
+            <td><input type="text" class="w-full p-1 border border-gray-300 rounded text-xs font-mono bg-white atlas-crm-comp-cas" value="${valStr(comp.cas)}" placeholder="CAS (opz.)"></td>
+            <td><input type="number" step="any"${valIdAttr} class="w-full p-1 border border-gray-300 rounded text-xs font-mono bg-white atlas-crm-comp-val" value="${valStr(comp.nominalValue)}" placeholder="Es: 200.5"></td>
+            <td><input type="number" step="any"${uncIdAttr} class="w-full p-1 border border-gray-300 rounded text-xs font-mono bg-white atlas-crm-comp-unc" value="${valStr(comp.uncertainty)}" placeholder="Es: 1.0"></td>
+            <td><select class="w-full p-1 border border-gray-300 rounded text-xs bg-white atlas-crm-comp-unit">${unitOpts}</select></td>
+            <td class="text-xs font-mono font-semibold text-indigo-800 text-right atlas-crm-comp-urel">${escapeHtml(uRelTxt)}</td>
+            <td><input type="text" class="w-full p-1 border border-gray-300 rounded text-xs font-mono bg-white atlas-crm-comp-lot" value="${valStr(comp.lot)}" placeholder="Lotto (opz.)"></td>
+            <td><input type="text" class="w-full p-1 border border-gray-300 rounded text-xs font-mono bg-white atlas-crm-comp-purity" value="${valStr(comp.purity)}" placeholder="Pur. (opz.)"></td>
+            <td class="text-center"><button type="button" class="btn-remove-atlas-crm-comp text-red-500 hover:text-red-700 font-bold px-1" title="Rimuovi componente">&times;</button></td>
+        </tr>
+    `;
+}
+
 function buildMetrologyFieldsHTML(category, metrology = {}) {
     const m = metrology || {};
     switch (category) {
         case 'crm': {
             const unitVal = m.unit || 'mg/L';
-            const units = ['mg/L', 'µg/L', 'g/L', '%', 'mg/kg', 'µg/mL', 'Altro'];
-            const unitOpts = units.map(u => `<option value="${u}" ${u === unitVal ? 'selected' : ''}>${u}</option>`).join('');
+            const unitOpts = ATLAS_CRM_UNITS.map(u => `<option value="${u}" ${u === unitVal ? 'selected' : ''}>${u}</option>`).join('');
+            const existingComps = typeof getNormalizedCrmComponents === 'function' ? getNormalizedCrmComponents(m) : [];
+            const rowsToRender = existingComps.length > 0
+                ? existingComps
+                : [{ name: '', cas: '', nominalValue: m.nominalValue ?? '', uncertainty: m.uncertainty ?? '', unit: unitVal, lot: '', purity: '' }];
+            const compCount = existingComps.length;
             return `
                 <div class="p-3 bg-indigo-50 rounded-md border border-indigo-200 space-y-3">
-                    <h4 class="text-sm font-semibold text-indigo-900">Dati Metrologici Materiale di Riferimento (CRM)</h4>
-                    <div class="atlas-grid-4">
+                    <div class="flex flex-wrap justify-between items-center gap-2">
+                        <h4 class="text-sm font-semibold text-indigo-900">Dati Metrologici Materiale di Riferimento (CRM)</h4>
+                        <span id="atlas-crm-comp-count-badge" class="text-xs font-semibold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800">
+                            ${compCount > 0 ? `${compCount} ${compCount === 1 ? 'componente' : 'componenti'}` : '1 riga pronta'}
+                        </span>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                         <div>
-                            <label class="block text-xs font-medium text-gray-700">Valore Certificato</label>
-                            <input type="number" step="any" id="atlas-m-crm-val" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm" value="${m.nominalValue ?? ''}" placeholder="Es: 1000">
+                            <label class="block text-xs font-medium text-gray-700">Unità Prevalente</label>
+                            <select id="atlas-m-crm-unit" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm bg-white">${unitOpts}</select>
                         </div>
                         <div>
-                            <label class="block text-xs font-medium text-gray-700">Incertezza (±)</label>
-                            <input type="number" step="any" id="atlas-m-crm-unc" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm" value="${m.uncertainty ?? ''}" placeholder="Es: 5">
+                            <label class="block text-xs font-medium text-gray-700">Fattore di copertura k</label>
+                            <input type="number" step="any" id="atlas-m-crm-k" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm bg-white" value="${m.k ?? 2}" placeholder="2">
                         </div>
                         <div>
-                            <label class="block text-xs font-medium text-gray-700">Unità</label>
-                            <select id="atlas-m-crm-unit" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm">${unitOpts}</select>
-                        </div>
-                        <div>
-                            <label class="block text-xs font-medium text-gray-700">Fattore k</label>
-                            <input type="number" step="any" id="atlas-m-crm-k" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm" value="${m.k ?? 2}" placeholder="2">
+                            <label class="block text-xs font-medium text-gray-700">Matrice / Solvente (opzionale)</label>
+                            <input type="text" id="atlas-m-crm-matrix" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm bg-white" value="${escapeHtml(m.matrix || '')}" placeholder="Es: HNO3 2%, Metanolo, Diclorometano">
                         </div>
                     </div>
-                    <div>
-                        <label class="block text-xs font-medium text-gray-700">Matrice / Solvente (opzionale)</label>
-                        <input type="text" id="atlas-m-crm-matrix" class="mt-1 w-full p-1 border border-gray-300 rounded text-sm" value="${escapeHtml(m.matrix || '')}" placeholder="Es: HNO3 2%, Metanolo, Acqua ultrapura">
+
+                    <div class="space-y-2">
+                        <div class="flex flex-wrap justify-between items-center gap-2">
+                            <div class="text-xs font-semibold text-indigo-900">Componenti Certificati (1 o più analiti — anche 30–100+)</div>
+                            <div class="flex items-center gap-2">
+                                <input type="text" id="atlas-crm-comp-search" class="p-1 border border-gray-300 rounded text-xs bg-white" placeholder="Filtra componente / CAS...">
+                                <button type="button" id="btn-add-atlas-crm-comp" class="text-xs bg-blue-100 text-blue-800 font-semibold py-1 px-2 rounded hover:bg-blue-200">+ Aggiungi Componente</button>
+                            </div>
+                        </div>
+                        <div class="atlas-crm-comp-scroll bg-white border border-indigo-200 rounded">
+                            <table class="atlas-crm-comp-table atlas-crm-comp-edit-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width:28px;">#</th>
+                                        <th style="min-width:140px;">Componente / Analita</th>
+                                        <th style="width:92px;">CAS</th>
+                                        <th style="width:86px;">Valore Cert.</th>
+                                        <th style="width:86px;">Incert. (±)</th>
+                                        <th style="width:78px;">Unità</th>
+                                        <th style="width:68px;">U rel %</th>
+                                        <th style="width:84px;">Lotto (opz.)</th>
+                                        <th style="width:64px;">Pur.</th>
+                                        <th style="width:26px;"></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="atlas-crm-components-tbody">
+                                    ${rowsToRender.map((c, i) => buildCrmComponentRowHTML(c, i, unitVal)).join('')}
+                                </tbody>
+                            </table>
+                        </div>
+                        <p class="text-xs text-gray-600">Suggerimento: per un CRM a singolo componente basta compilare la prima riga; per un mix multi-componente (es. 22 IPA o 40 VOC) tutte le righe vengono salvate dentro questo stesso certificato e verificate insieme.</p>
                     </div>
                 </div>
             `;
@@ -1238,6 +1372,9 @@ function buildPdfSummaryBannerHTML(parsed, extraHint = '') {
     }
     const chips = (parsed.recognizedFields || []).map(f => `<span class="atlas-pdf-chip">${escapeHtml(f)}</span>`).join('');
     const count = (parsed.recognizedFields || []).length;
+    const puaNote = parsed.usedPuaDecoder
+        ? `<div class="atlas-pdf-pua-note"><strong>Nota decodifica font speciale:</strong> questo PDF usa una codifica caratteri interna non standard (es. certificati Restek) ed è stato decodificato automaticamente offline. Verifica con attenzione i valori estratti prima di salvare.</div>`
+        : '';
     return `
         <div class="atlas-pdf-banner atlas-pdf-banner-ok">
             <div>
@@ -1245,6 +1382,7 @@ function buildPdfSummaryBannerHTML(parsed, extraHint = '') {
                 (${parsed.pageCount} ${pageWord}) — <strong>${count}</strong> ${count === 1 ? 'campo riconosciuto' : 'campi riconosciuti'}.
                 ${extraHint ? `<span>${escapeHtml(extraHint)}</span>` : 'Controlla e modifica liberamente i dati prima di salvare.'}
             </div>
+            ${puaNote}
             ${chips ? `<div class="atlas-pdf-chips">${chips}</div>` : ''}
         </div>
     `;
@@ -1311,6 +1449,122 @@ function buildAtlasCertificateFormHTML(asset, cert = null) {
     `;
 }
 
+function bindAtlasCrmComponentsListeners(containerRoot) {
+    const tbody = containerRoot.querySelector('#atlas-crm-components-tbody');
+    if (!tbody) return;
+    const addBtn = containerRoot.querySelector('#btn-add-atlas-crm-comp');
+    const searchInput = containerRoot.querySelector('#atlas-crm-comp-search');
+    const countBadge = containerRoot.querySelector('#atlas-crm-comp-count-badge');
+    const mainUnitSelect = containerRoot.querySelector('#atlas-m-crm-unit');
+
+    const updateRowIndicesAndBadge = () => {
+        const rows = Array.from(tbody.querySelectorAll('.atlas-crm-comp-row'));
+        let filledCount = 0;
+        rows.forEach((tr, i) => {
+            const idxCell = tr.querySelector('.atlas-crm-row-idx');
+            if (idxCell) idxCell.textContent = String(i + 1);
+            const valEl = tr.querySelector('.atlas-crm-comp-val');
+            const uncEl = tr.querySelector('.atlas-crm-comp-unc');
+            if (valEl) {
+                if (i === 0) valEl.id = 'atlas-m-crm-val';
+                else if (valEl.id === 'atlas-m-crm-val') valEl.removeAttribute('id');
+            }
+            if (uncEl) {
+                if (i === 0) uncEl.id = 'atlas-m-crm-unc';
+                else if (uncEl.id === 'atlas-m-crm-unc') uncEl.removeAttribute('id');
+            }
+            const hasAny = Boolean(
+                (tr.querySelector('.atlas-crm-comp-name')?.value || '').trim() ||
+                (valEl?.value || '').trim() ||
+                (uncEl?.value || '').trim()
+            );
+            if (hasAny) filledCount++;
+        });
+        if (countBadge) {
+            countBadge.textContent = filledCount > 0
+                ? `${filledCount} ${filledCount === 1 ? 'componente' : 'componenti'}`
+                : `${rows.length} ${rows.length === 1 ? 'riga' : 'righe'}`;
+        }
+    };
+
+    const updateRowURel = (tr) => {
+        if (!tr) return;
+        const vRaw = (tr.querySelector('.atlas-crm-comp-val')?.value || '').trim().replace(',', '.');
+        const uRaw = (tr.querySelector('.atlas-crm-comp-unc')?.value || '').trim().replace(',', '.');
+        const v = parseFloat(vRaw);
+        const u = parseFloat(uRaw);
+        const cell = tr.querySelector('.atlas-crm-comp-urel');
+        if (cell) {
+            cell.textContent = (Number.isFinite(v) && v > 0 && Number.isFinite(u) && u >= 0)
+                ? `${((u / v) * 100).toFixed(3)}%`
+                : '-';
+        }
+    };
+
+    if (addBtn) {
+        addBtn.addEventListener('click', () => {
+            const defaultUnit = mainUnitSelect?.value || 'mg/L';
+            const nextIdx = tbody.querySelectorAll('.atlas-crm-comp-row').length;
+            tbody.insertAdjacentHTML('beforeend', buildCrmComponentRowHTML({}, nextIdx, defaultUnit));
+            updateRowIndicesAndBadge();
+            const newRow = tbody.lastElementChild;
+            newRow?.querySelector('.atlas-crm-comp-name')?.focus();
+        });
+    }
+
+    tbody.addEventListener('click', (e) => {
+        const removeBtn = e.target.closest('.btn-remove-atlas-crm-comp');
+        if (removeBtn) {
+            removeBtn.closest('.atlas-crm-comp-row')?.remove();
+            if (tbody.querySelectorAll('.atlas-crm-comp-row').length === 0) {
+                const defaultUnit = mainUnitSelect?.value || 'mg/L';
+                tbody.insertAdjacentHTML('beforeend', buildCrmComponentRowHTML({}, 0, defaultUnit));
+            }
+            updateRowIndicesAndBadge();
+        }
+    });
+
+    tbody.addEventListener('input', (e) => {
+        const tr = e.target.closest('.atlas-crm-comp-row');
+        if (tr) {
+            updateRowURel(tr);
+            updateRowIndicesAndBadge();
+        }
+    });
+
+    if (searchInput) {
+        searchInput.addEventListener('input', () => {
+            const q = searchInput.value.trim().toLowerCase();
+            tbody.querySelectorAll('.atlas-crm-comp-row').forEach(tr => {
+                if (!q) {
+                    tr.classList.remove('hidden');
+                    return;
+                }
+                const nameVal = (tr.querySelector('.atlas-crm-comp-name')?.value || '').toLowerCase();
+                const casVal = (tr.querySelector('.atlas-crm-comp-cas')?.value || '').toLowerCase();
+                const lotVal = (tr.querySelector('.atlas-crm-comp-lot')?.value || '').toLowerCase();
+                const match = nameVal.includes(q) || casVal.includes(q) || lotVal.includes(q);
+                tr.classList.toggle('hidden', !match);
+            });
+        });
+    }
+
+    if (mainUnitSelect) {
+        let prevMainUnit = mainUnitSelect.value;
+        mainUnitSelect.addEventListener('change', () => {
+            const nextUnit = mainUnitSelect.value;
+            const rows = tbody.querySelectorAll('.atlas-crm-comp-row');
+            rows.forEach(tr => {
+                const sel = tr.querySelector('.atlas-crm-comp-unit');
+                if (sel && (rows.length === 1 || sel.value === prevMainUnit)) {
+                    sel.value = nextUnit;
+                }
+            });
+            prevMainUnit = nextUnit;
+        });
+    }
+}
+
 function bindAtlasPipettePointsListeners(containerRoot) {
     const addBtn = containerRoot.querySelector('#btn-add-atlas-pip-point');
     const container = containerRoot.querySelector('#atlas-pipette-points-container');
@@ -1325,6 +1579,7 @@ function bindAtlasPipettePointsListeners(containerRoot) {
             }
         });
     }
+    bindAtlasCrmComponentsListeners(containerRoot);
 }
 
 function attachAtlasCertFormListeners(modalBody, asset = null) {
@@ -1403,19 +1658,55 @@ function readOptionalNumber(modalBody, selector) {
 function readMetrologyFromForm(category, modalBody) {
     switch (category) {
         case 'crm': {
-            const nominalValue = readOptionalNumber(modalBody, '#atlas-m-crm-val');
-            const uncertainty = readOptionalNumber(modalBody, '#atlas-m-crm-unc');
             const k = readOptionalNumber(modalBody, '#atlas-m-crm-k');
-            if (Number.isNaN(nominalValue) || Number.isNaN(uncertainty) || Number.isNaN(k)) {
-                return { error: 'I valori numerici del CRM (valore, incertezza, k) devono essere numeri validi.' };
+            if (Number.isNaN(k) || (k !== null && k <= 0)) {
+                return { error: 'Il fattore di copertura k del CRM deve essere un numero positivo.' };
             }
-            return {
-                metrology: {
+            const kVal = k === null ? 2 : k;
+            const mainUnit = modalBody.querySelector('#atlas-m-crm-unit')?.value || 'mg/L';
+            const matrix = (modalBody.querySelector('#atlas-m-crm-matrix')?.value || '').trim();
+
+            const rows = modalBody.querySelectorAll('.atlas-crm-comp-row');
+            const components = [];
+            for (let i = 0; i < rows.length; i++) {
+                const row = rows[i];
+                const name = (row.querySelector('.atlas-crm-comp-name')?.value || '').trim();
+                const cas = (row.querySelector('.atlas-crm-comp-cas')?.value || '').trim();
+                const vRaw = (row.querySelector('.atlas-crm-comp-val')?.value || '').trim();
+                const uRaw = (row.querySelector('.atlas-crm-comp-unc')?.value || '').trim();
+                const unit = row.querySelector('.atlas-crm-comp-unit')?.value || mainUnit;
+                const lot = (row.querySelector('.atlas-crm-comp-lot')?.value || '').trim();
+                const purity = (row.querySelector('.atlas-crm-comp-purity')?.value || '').trim();
+
+                if (!name && !cas && vRaw === '' && uRaw === '' && !lot && !purity) continue;
+
+                const nominalValue = vRaw === '' ? null : parseFloat(vRaw.replace(',', '.'));
+                const uncertainty = uRaw === '' ? null : parseFloat(uRaw.replace(',', '.'));
+                if ((nominalValue !== null && (isNaN(nominalValue) || nominalValue <= 0)) ||
+                    (uncertainty !== null && (isNaN(uncertainty) || uncertainty < 0))) {
+                    return { error: `Riga componente #${i + 1} (${name || 'senza nome'}): valore certificato e incertezza devono essere numeri validi.` };
+                }
+                components.push({
+                    name: name || (rows.length === 1 ? 'Componente certificato' : `Componente ${components.length + 1}`),
+                    cas,
+                    lot,
+                    purity,
                     nominalValue,
                     uncertainty,
-                    unit: modalBody.querySelector('#atlas-m-crm-unit')?.value || 'mg/L',
-                    k: k === null ? 2 : k,
-                    matrix: (modalBody.querySelector('#atlas-m-crm-matrix')?.value || '').trim()
+                    unit,
+                    k: kVal
+                });
+            }
+
+            const firstComp = components[0] || null;
+            return {
+                metrology: {
+                    nominalValue: firstComp ? firstComp.nominalValue : null,
+                    uncertainty: firstComp ? firstComp.uncertainty : null,
+                    unit: firstComp ? (firstComp.unit || mainUnit) : mainUnit,
+                    k: kVal,
+                    matrix,
+                    components
                 }
             };
         }
@@ -1864,6 +2155,39 @@ function actionExportAtlasExcel() {
         'Fonte / Giustificazione Documentale': prof.sourceRef || ''
     }));
 
+    const crmComponentRows = [];
+    atlas.assets.filter(a => a.category === 'crm').forEach(asset => {
+        const sorted = sortAtlasCertificatesDesc(asset.certificates || []);
+        sorted.forEach((cert, idx) => {
+            const comps = typeof getNormalizedCrmComponents === 'function' ? getNormalizedCrmComponents(cert.metrology) : [];
+            comps.forEach((comp, cIdx) => {
+                const uRelPct = (Number.isFinite(comp.nominalValue) && comp.nominalValue > 0 && Number.isFinite(comp.uncertainty))
+                    ? Number(((comp.uncertainty / comp.nominalValue) * 100).toFixed(4))
+                    : '';
+                crmComponentRows.push({
+                    'Codice Materiale': asset.code || '',
+                    'Descrizione Materiale': asset.name || '',
+                    'Lotto Materiale': asset.serialOrLot || '',
+                    'Ruolo Certificato': idx === 0 ? 'Attivo' : 'Storico',
+                    'N. Certificato': cert.certificateNumber || '',
+                    'Ente / Produttore': cert.issuer || '',
+                    'Data Scadenza': formatItalianDate(cert.expiryDate),
+                    'N.': cIdx + 1,
+                    'Componente / Analita': comp.name || '',
+                    'CAS': comp.cas || '',
+                    'Valore Certificato': comp.nominalValue ?? '',
+                    'Incertezza (±)': comp.uncertainty ?? '',
+                    'Unità': comp.unit || cert.metrology?.unit || '',
+                    'Fattore k': comp.k ?? cert.metrology?.k ?? 2,
+                    'U rel %': uRelPct,
+                    'Lotto Analita': comp.lot || '',
+                    'Purezza': comp.purity || '',
+                    'Matrice / Solvente': cert.metrology?.matrix || ''
+                });
+            });
+        });
+    });
+
     const wb = window.XLSX.utils.book_new();
     const wsSummary = window.XLSX.utils.json_to_sheet(summaryRows);
     window.XLSX.utils.book_append_sheet(wb, wsSummary, 'Riepilogo_Attivi');
@@ -1871,6 +2195,10 @@ function actionExportAtlasExcel() {
         historyRows.length > 0 ? historyRows : [{ 'Nota': 'Nessun certificato registrato' }]
     );
     window.XLSX.utils.book_append_sheet(wb, wsHistory, 'Storico_Certificati');
+    const wsCrmComponents = window.XLSX.utils.json_to_sheet(
+        crmComponentRows.length > 0 ? crmComponentRows : [{ 'Nota': 'Nessun componente CRM registrato' }]
+    );
+    window.XLSX.utils.book_append_sheet(wb, wsCrmComponents, 'Componenti_CRM');
     const wsCriteria = window.XLSX.utils.json_to_sheet(
         criteriaRows.length > 0 ? criteriaRows : [{ 'Nota': 'Nessun profilo criterio definito' }]
     );

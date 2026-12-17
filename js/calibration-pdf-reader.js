@@ -231,6 +231,432 @@ function reconstructLinesFromPdfItems(items) {
     }).filter(Boolean);
 }
 
+function countPuaCodePoints(str) {
+    if (!str) return 0;
+    let count = 0;
+    for (const ch of str) {
+        const cp = ch.codePointAt(0);
+        if (cp >= 0xE000 && cp <= 0xF8FF) count++;
+    }
+    return count;
+}
+
+// Decodifica 100% offline i PDF con tabella ToUnicode corrotta nella Private Use Area (U+E000..U+F8FF),
+// frequenti ad es. nei certificati CRM Restek o generati da Crystal Reports / vecchi driver PDF.
+// Usa i font vettoriali già incorporati nel PDF e li abbina 1-a-1 ai glifi di sistema su mini-canvas.
+async function decodePuaFontsInPdfDocument(pdf, pagesRawItems) {
+    if (typeof document === 'undefined' || !window.pdfjsLib?.OPS) {
+        return { decodedPages: pagesRawItems, decodedGlyphCount: 0 };
+    }
+    const OPS = window.pdfjsLib.OPS;
+    const fontGlyphs = new Map(); // fontName -> Map(puaUnicode -> { fontChar, isSpace })
+
+    for (let p = 1; p <= pdf.numPages; p++) {
+        try {
+            const pg = await pdf.getPage(p);
+            const opList = await pg.getOperatorList();
+            let curFont = null;
+            for (let i = 0; i < opList.fnArray.length; i++) {
+                const fn = opList.fnArray[i];
+                const args = opList.argsArray[i];
+                if (fn === OPS.setFont) {
+                    curFont = args[0];
+                } else if ((fn === OPS.showText || fn === OPS.showSpacedText) && curFont) {
+                    const glyphs = args[0];
+                    if (!Array.isArray(glyphs)) continue;
+                    for (const g of glyphs) {
+                        if (g && typeof g === 'object' && g.unicode) {
+                            const cp = g.unicode.codePointAt(0);
+                            if (cp >= 0xE000 && cp <= 0xF8FF) {
+                                if (!fontGlyphs.has(curFont)) fontGlyphs.set(curFont, new Map());
+                                if (!fontGlyphs.get(curFont).has(g.unicode)) {
+                                    fontGlyphs.get(curFont).set(g.unicode, {
+                                        fontChar: g.fontChar || '',
+                                        isSpace: Boolean(g.isSpace) || !g.fontChar || g.fontChar.codePointAt(0) < 0x20
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e) {
+            // Continua sulle altre pagine in caso di operatore non supportato
+        }
+    }
+
+    if (fontGlyphs.size === 0) {
+        return { decodedPages: pagesRawItems, decodedGlyphCount: 0 };
+    }
+
+    const W = 24, H = 30, BASE_Y = 23, FONT_PX = 24;
+    const CV_S = 48, DRAW_X = 10, DRAW_Y = 33;
+    const cv = document.createElement('canvas');
+    cv.width = CV_S;
+    cv.height = CV_S;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    if (!ctx) {
+        return { decodedPages: pagesRawItems, decodedGlyphCount: 0 };
+    }
+
+    const extractFeatures = () => {
+        const img = ctx.getImageData(0, 0, CV_S, CV_S).data;
+        let minX = CV_S, maxX = -1, minY = CV_S, maxY = -1, inkSum = 0;
+        for (let y = 0; y < CV_S; y++) {
+            for (let x = 0; x < CV_S; x++) {
+                const a = img[(y * CV_S + x) * 4 + 3];
+                if (a > 24) {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                    inkSum += a;
+                }
+            }
+        }
+        if (maxX < minX || inkSum < 50) return null;
+        const cx = (minX + maxX) / 2;
+        const bw = maxX - minX + 1;
+        const bh = maxY - minY + 1;
+        const vec = new Float32Array(W * H);
+        let normSq = 0;
+        for (let gy = 0; gy < H; gy++) {
+            const sy = Math.round(DRAW_Y + (gy - BASE_Y));
+            if (sy < 0 || sy >= CV_S) continue;
+            for (let gx = 0; gx < W; gx++) {
+                const sx = Math.round(cx + (gx - W / 2));
+                if (sx < 0 || sx >= CV_S) continue;
+                const v = img[(sy * CV_S + sx) * 4 + 3] / 255;
+                vec[gy * W + gx] = v;
+                normSq += v * v;
+            }
+        }
+        const soft = new Float32Array(W * H);
+        let softNormSq = 0;
+        for (let y = 0; y < H; y++) {
+            for (let x = 0; x < W; x++) {
+                let s = vec[y * W + x] * 6, c = 6;
+                if (x > 0) { s += vec[y * W + x - 1]; c++; }
+                if (x < W - 1) { s += vec[y * W + x + 1]; c++; }
+                if (y > 0) { s += vec[(y - 1) * W + x]; c++; }
+                if (y < H - 1) { s += vec[(y + 1) * W + x]; c++; }
+                const v = s / c;
+                soft[y * W + x] = v;
+                softNormSq += v * v;
+            }
+        }
+        return {
+            vec, norm: Math.sqrt(normSq) || 1,
+            soft, softNorm: Math.sqrt(softNormSq) || 1,
+            bw, bh,
+            topRel: DRAW_Y - minY,
+            botRel: maxY - DRAW_Y,
+            ink: inkSum / 255
+        };
+    };
+
+    const rasterize = (fontCss, ch) => {
+        ctx.clearRect(0, 0, CV_S, CV_S);
+        ctx.fillStyle = '#000';
+        ctx.font = fontCss;
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillText(ch, DRAW_X, DRAW_Y);
+        return extractFeatures();
+    };
+
+    // Template sintetico per il numero '1' stile Arial/Helvetica (senza base inferiore),
+    // garantisce precisione uniforme su Windows, macOS e Linux.
+    const rasterizeSansOne = (capH, isBold) => {
+        ctx.clearRect(0, 0, CV_S, CV_S);
+        ctx.fillStyle = '#000';
+        ctx.strokeStyle = '#000';
+        const sw = isBold ? 3.2 : 2.1;
+        const topY = DRAW_Y - capH;
+        const stemX = DRAW_X + 7;
+        ctx.fillRect(stemX, topY, sw, capH);
+        ctx.lineWidth = sw * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(stemX + 0.5, topY + 1.2);
+        ctx.lineTo(stemX - 4.5, topY + 4.8);
+        ctx.stroke();
+        return extractFeatures();
+    };
+
+    const scoreFast = (a, b) => {
+        let softDot = 0;
+        const as = a.soft, bs = b.soft;
+        for (let i = 0; i < as.length; i++) softDot += as[i] * bs[i];
+        const softSim = softDot / (a.softNorm * b.softNorm);
+        const dw = Math.abs(a.bw - b.bw) / Math.max(a.bw, b.bw, 4);
+        const dh = Math.abs(a.bh - b.bh) / Math.max(a.bh, b.bh, 4);
+        const dt = Math.abs(a.topRel - b.topRel) / 24;
+        const db = Math.abs(a.botRel - b.botRel) / 14;
+        return softSim - 0.14 * dw - 0.14 * dh - 0.14 * dt - 0.10 * db;
+    };
+
+    const scorePrecise = (a, b) => {
+        let bestDot = 0;
+        const av = a.vec, bv = b.vec;
+        for (let dy = -1; dy <= 1; dy++) {
+            const yStart = Math.max(0, -dy), yEnd = Math.min(H, H - dy);
+            for (let dx = -1; dx <= 1; dx++) {
+                const xStart = Math.max(0, -dx), xEnd = Math.min(W, W - dx);
+                let dot = 0;
+                for (let y = yStart; y < yEnd; y++) {
+                    const rowA = y * W, rowB = (y + dy) * W + dx;
+                    for (let x = xStart; x < xEnd; x++) dot += av[rowA + x] * bv[rowB + x];
+                }
+                if (dot > bestDot) bestDot = dot;
+            }
+        }
+        const sharpSim = bestDot / (a.norm * b.norm);
+        let softDot = 0;
+        const as = a.soft, bs = b.soft;
+        for (let i = 0; i < as.length; i++) softDot += as[i] * bs[i];
+        const softSim = softDot / (a.softNorm * b.softNorm);
+        const dw = Math.abs(a.bw - b.bw) / Math.max(a.bw, b.bw, 4);
+        const dh = Math.abs(a.bh - b.bh) / Math.max(a.bh, b.bh, 4);
+        const dt = Math.abs(a.topRel - b.topRel) / 24;
+        const db = Math.abs(a.botRel - b.botRel) / 14;
+        const dInk = Math.abs(a.ink - b.ink) / Math.max(a.ink, b.ink, 8);
+        return 0.72 * sharpSim + 0.28 * softSim - 0.16 * dw - 0.16 * dh - 0.15 * dt - 0.10 * db - 0.08 * dInk;
+    };
+
+    const CHARSET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,:;!?+-*/=()[]{}<>%&@#$"_~|°µ±•–\'';
+    const STYLE_SPECS = [
+        { weight: 'normal', family: 'Arial, "Liberation Sans", Helvetica, sans-serif', isSans: true, isBold: false },
+        { weight: 'bold', family: 'Arial, "Liberation Sans", Helvetica, sans-serif', isSans: true, isBold: true },
+        { weight: 'italic', family: 'Arial, "Liberation Sans", Helvetica, sans-serif', isSans: true, isBold: false },
+        { weight: 'bold italic', family: 'Arial, "Liberation Sans", Helvetica, sans-serif', isSans: true, isBold: true },
+        { weight: 'normal', family: '"Times New Roman", "Liberation Serif", Georgia, serif', isSans: false, isBold: false },
+        { weight: 'bold', family: '"Times New Roman", "Liberation Serif", Georgia, serif', isSans: false, isBold: true },
+        { weight: 'italic', family: '"Times New Roman", "Liberation Serif", Georgia, serif', isSans: false, isBold: false },
+        { weight: 'normal', family: '"Courier New", "Liberation Mono", monospace', isSans: false, isBold: false }
+    ];
+
+    const buildTemplates = (sp, px) => {
+        const css = `${sp.weight} ${px}px ${sp.family}`;
+        const list = [];
+        for (const ch of CHARSET) {
+            const r = rasterize(css, ch);
+            if (r) list.push({ ch, r });
+        }
+        const hRef = rasterize(css, 'H');
+        const capH = hRef ? hRef.topRel : Math.round(px * 0.72);
+        if (sp.isSans) {
+            const alt1 = rasterizeSansOne(capH, sp.isBold);
+            if (alt1) list.push({ ch: '1', r: alt1 });
+        }
+        return { sp, list, capH };
+    };
+
+    const baseTemplates = STYLE_SPECS.map(sp => buildTemplates(sp, FONT_PX));
+    const decodeMaps = new Map();
+    const candidatesByFont = new Map();
+    const assignedByFont = new Map();
+    let decodedGlyphCount = 0;
+
+    for (const [fontName, gMap] of fontGlyphs.entries()) {
+        const dMap = new Map();
+        const rasters = [];
+        for (const [u, info] of gMap.entries()) {
+            if (info.isSpace) {
+                dMap.set(u, ' ');
+                continue;
+            }
+            const r = rasterize(`${FONT_PX}px "${fontName}"`, info.fontChar);
+            if (!r) dMap.set(u, ' ');
+            else rasters.push({ u, r });
+        }
+
+        const tallTops = rasters.filter(x => x.r.botRel <= 2 && x.r.topRel >= 10).map(x => x.r.topRel).sort((a, b) => a - b);
+        const estCapH = tallTops.length ? tallTops[Math.floor(tallTops.length * 0.85)] : 17;
+
+        const sample = rasters.slice(0, 24);
+        let bestStyleIdx = 0, bestStyleScore = -1e9;
+        for (let si = 0; si < baseTemplates.length; si++) {
+            const tmpls = baseTemplates[si].list;
+            let sum = 0;
+            for (const item of sample) {
+                let best = -1e9;
+                for (const t of tmpls) {
+                    const sc = scoreFast(item.r, t.r);
+                    if (sc > best) best = sc;
+                }
+                sum += best;
+            }
+            if (sum > bestStyleScore) {
+                bestStyleScore = sum;
+                bestStyleIdx = si;
+            }
+        }
+
+        const chosen = baseTemplates[bestStyleIdx];
+        const ratio = estCapH / (chosen.capH || 17);
+        let scaledTmpls = chosen.list;
+        if (Math.abs(ratio - 1) > 0.04 && ratio > 0.7 && ratio < 1.35) {
+            const adjPx = Math.round(FONT_PX * ratio * 2) / 2;
+            scaledTmpls = buildTemplates(chosen.sp, adjPx).list;
+        }
+
+        const cMap = new Map();
+        const pairs = [];
+        for (let gi = 0; gi < rasters.length; gi++) {
+            const bestByCh = new Map();
+            for (let ti = 0; ti < scaledTmpls.length; ti++) {
+                const fs = scoreFast(rasters[gi].r, scaledTmpls[ti].r);
+                if (fs > 0.20) {
+                    const sc = scorePrecise(rasters[gi].r, scaledTmpls[ti].r);
+                    const ch = scaledTmpls[ti].ch;
+                    if (!bestByCh.has(ch) || sc > bestByCh.get(ch)) bestByCh.set(ch, sc);
+                }
+            }
+            const scored = Array.from(bestByCh.entries())
+                .map(([ch, sc]) => ({ gi, ch, sc }))
+                .sort((a, b) => b.sc - a.sc);
+            cMap.set(rasters[gi].u, scored.slice(0, 8));
+            for (const s of scored.slice(0, 8)) pairs.push(s);
+        }
+        candidatesByFont.set(fontName, cMap);
+
+        // Pass 1: assegnazione esclusiva 1-a-1 per font (punteggio decrescente)
+        pairs.sort((a, b) => b.sc - a.sc);
+        const usedG = new Set(), usedCh = new Map();
+        for (const pr of pairs) {
+            if (usedG.has(pr.gi) || usedCh.has(pr.ch)) continue;
+            usedG.add(pr.gi);
+            usedCh.set(pr.ch, { u: rasters[pr.gi].u, sc: pr.sc });
+            dMap.set(rasters[pr.gi].u, pr.ch);
+            decodedGlyphCount++;
+            if (usedG.size === rasters.length) break;
+        }
+        decodeMaps.set(fontName, dMap);
+        assignedByFont.set(fontName, usedCh);
+    }
+
+    // Pass 2: disambiguazione contestuale con swap controllato 1-a-1 (es. 1 vs I/l/J, I vs l, 6 vs b)
+    const getDec = (fn, c) => {
+        const dm = decodeMaps.get(fn);
+        return (dm && dm.has(c)) ? dm.get(c) : c;
+    };
+    const ctxStats = new Map();
+    for (const pObj of pagesRawItems) {
+        for (const it of pObj.items) {
+            if (!it.str) continue;
+            const dMap = decodeMaps.get(it.fontName);
+            if (!dMap) continue;
+            const chars = [...it.str];
+            const dec = chars.map(c => getDec(it.fontName, c));
+            for (let i = 0; i < chars.length; i++) {
+                const u = chars[i];
+                if (!dMap.has(u) || dMap.get(u) === ' ') continue;
+                const key = `${it.fontName}\0${u}`;
+                if (!ctxStats.has(key)) ctxStats.set(key, { digit: 0, lower: 0, upper: 0, total: 0 });
+                const st = ctxStats.get(key);
+                st.total++;
+
+                // Isola il token corrente (delimitato da spazi) per capire se il glifo vive in un numero (es. 112.6024, 67-56-1)
+                let tStart = i, tEnd = i;
+                while (tStart > 0 && dec[tStart - 1] !== ' ') tStart--;
+                while (tEnd + 1 < dec.length && dec[tEnd + 1] !== ' ') tEnd++;
+                const otherInToken = [];
+                for (let k = tStart; k <= tEnd; k++) {
+                    if (k !== i) otherInToken.push(dec[k]);
+                }
+                const tokStr = otherInToken.join('');
+                const prev = i > 0 ? dec[i - 1] : '';
+                const next = i + 1 < dec.length ? dec[i + 1] : '';
+                const neigh = [prev, next].filter(Boolean);
+
+                const hasDigitNeighbor = neigh.some(n => /[0-9]/.test(n)) && !neigh.some(n => /[a-z]/.test(n));
+                const isNumericToken = tokStr.length > 0 && /[0-9]/.test(tokStr) && !/[a-z]/.test(tokStr) && /^[0-9.,+\-/%:Il|]+$/.test(tokStr);
+                if (hasDigitNeighbor || isNumericToken) st.digit++;
+                if (neigh.some(n => /[a-z]/.test(n))) st.lower++;
+                if (neigh.some(n => /[A-Z]/.test(n)) && !neigh.some(n => /[a-z0-9]/.test(n))) st.upper++;
+            }
+        }
+    }
+
+    const getRole = (fn, u) => {
+        const st = ctxStats.get(`${fn}\0${u}`);
+        if (!st || st.total === 0) return null;
+        if (st.digit / st.total >= 0.55) return 'digit';
+        if (st.lower / st.total >= 0.65) return 'lower';
+        if (st.upper / st.total >= 0.65) return 'upper';
+        return null;
+    };
+    const charMatchesRole = (ch, role) => {
+        if (role === 'digit') return /[0-9]/.test(ch);
+        if (role === 'lower') return /[a-z]/.test(ch);
+        if (role === 'upper') return /[A-Z]/.test(ch);
+        return false;
+    };
+
+    const VISUAL_TWINS_RE = /^[1IlJ|0O6b]$/;
+    for (const [fontName, cMap] of candidatesByFont.entries()) {
+        const dMap = decodeMaps.get(fontName);
+        const usedCh = assignedByFont.get(fontName);
+        for (const [u, cands] of cMap.entries()) {
+            if (!cands || cands.length < 2) continue;
+            const role = getRole(fontName, u);
+            if (!role) continue;
+            const curCh = dMap.get(u);
+            if (!curCh || curCh === 'µ' || charMatchesRole(curCh, role)) continue;
+
+            const curEntry = cands.find(c => c.ch === curCh);
+            const curSc = curEntry ? curEntry.sc : 0;
+            // In Arial/Helvetica 'I' e 'l' (e spesso '1') sono quasi identici pixel-per-pixel (score > 0.92):
+            // consenti sempre il controllo contestuale su questi caratteri gemelli.
+            if (curSc >= 0.92 && !VISUAL_TWINS_RE.test(curCh)) continue;
+
+            const topSc = cands[0].sc;
+            for (const c of cands) {
+                if (c.ch === curCh || topSc - c.sc > 0.28 || !charMatchesRole(c.ch, role)) continue;
+                const holder = usedCh.get(c.ch);
+                if (!holder || holder.u === u) {
+                    usedCh.delete(curCh);
+                    usedCh.set(c.ch, { u, sc: c.sc });
+                    dMap.set(u, c.ch);
+                    break;
+                }
+                // Swap controllato 1-a-1 se l'attuale detentore NON è coerente con quel ruolo (es. 'I' <-> 'l', 'J' <-> '1')
+                const holderRole = getRole(fontName, holder.u);
+                if (holderRole !== role) {
+                    const holderCands = cMap.get(holder.u) || [];
+                    const holderAlt = holderCands.find(hc =>
+                        hc.ch !== c.ch &&
+                        (hc.ch === curCh || !usedCh.has(hc.ch)) &&
+                        (holderCands[0].sc - hc.sc <= 0.28) &&
+                        (!holderRole || charMatchesRole(hc.ch, holderRole) || hc.ch === curCh)
+                    ) || (VISUAL_TWINS_RE.test(curCh) && VISUAL_TWINS_RE.test(c.ch) ? { ch: curCh, sc: holder.sc } : null);
+                    if (holderAlt) {
+                        usedCh.delete(curCh);
+                        usedCh.delete(c.ch);
+                        dMap.set(u, c.ch);
+                        usedCh.set(c.ch, { u, sc: c.sc });
+                        dMap.set(holder.u, holderAlt.ch);
+                        usedCh.set(holderAlt.ch, { u: holder.u, sc: holderAlt.sc });
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    const decodedPages = pagesRawItems.map(pObj => ({
+        ...pObj,
+        items: pObj.items.map(it => {
+            const dMap = decodeMaps.get(it.fontName);
+            if (!dMap || !it.str) return it;
+            let out = '';
+            for (const ch of it.str) out += dMap.has(ch) ? dMap.get(ch) : ch;
+            return { ...it, str: out };
+        })
+    }));
+
+    return { decodedPages, decodedGlyphCount };
+}
+
 async function extractTextFromPdfArrayBuffer(arrayBuffer) {
     if (typeof window.pdfjsLib === 'undefined') {
         throw new Error('La libreria locale PDF.js (lib/pdf.min.js) non è stata caricata.');
@@ -238,9 +664,10 @@ async function extractTextFromPdfArrayBuffer(arrayBuffer) {
 
     // Quando lib/pdf.worker.min.js è caricato via <script>, globalThis.pdfjsWorker è già disponibile:
     // PDF.js usa automaticamente il worker locale in-thread senza richieste esterne né errori CORS su file://.
+    // disableFontFace: false consente di caricare eventuali font incorporati per decodificare PDF con ToUnicode PUA.
     const loadingTask = window.pdfjsLib.getDocument({
         data: new Uint8Array(arrayBuffer),
-        disableFontFace: true,
+        disableFontFace: false,
         isEvalSupported: false,
         useSystemFonts: false,
         verbosity: 0
@@ -248,18 +675,64 @@ async function extractTextFromPdfArrayBuffer(arrayBuffer) {
 
     const pdf = await loadingTask.promise;
     const pageCount = pdf.numPages || 0;
-    const allLines = [];
-    const pageBlocks = [];
+    const pagesRawItems = [];
+    let totalPuaChars = 0;
+    let totalAsciiAlphaNum = 0;
 
     for (let p = 1; p <= pageCount; p++) {
         const page = await pdf.getPage(p);
         const textContent = await page.getTextContent({ normalizeWhitespace: false });
-        const pageLines = reconstructLinesFromPdfItems(textContent.items || []);
+        const items = Array.isArray(textContent.items) ? [...textContent.items] : [];
+
+        // Leggi anche eventuali campi modulo PDF compilati (AcroForm Widget) o annotazioni FreeText
+        try {
+            const annotations = await page.getAnnotations();
+            for (const ann of annotations || []) {
+                const rawVal = ann?.fieldValue || ann?.contents || '';
+                const strVal = Array.isArray(rawVal) ? rawVal.join(', ') : String(rawVal || '').trim();
+                if (!strVal) continue;
+                if (ann.subtype === 'Widget' || ann.subtype === 'FreeText') {
+                    const rect = Array.isArray(ann.rect) ? ann.rect : [0, 0, 100, 12];
+                    items.push({
+                        str: strVal,
+                        width: Math.max(0, (rect[2] || 0) - (rect[0] || 0)),
+                        transform: [10, 0, 0, 10, rect[0] || 0, rect[1] || 0],
+                        hasEOL: true,
+                        fontName: ''
+                    });
+                }
+            }
+        } catch (e) {
+            // Ignora annotazioni non leggibili
+        }
+
+        for (const it of items) {
+            if (!it.str) continue;
+            totalPuaChars += countPuaCodePoints(it.str);
+            totalAsciiAlphaNum += (it.str.match(/[A-Za-z0-9àèéìòùÀÈÉÌÒÙ]/g) || []).length;
+        }
+        pagesRawItems.push({ page: p, items });
+    }
+
+    let usedPuaDecoder = false;
+    let finalPages = pagesRawItems;
+    if (totalPuaChars >= 20 && totalPuaChars > totalAsciiAlphaNum * 0.25) {
+        const decoded = await decodePuaFontsInPdfDocument(pdf, pagesRawItems);
+        if (decoded.decodedGlyphCount > 0) {
+            finalPages = decoded.decodedPages;
+            usedPuaDecoder = true;
+        }
+    }
+
+    const allLines = [];
+    const pageBlocks = [];
+    for (const pObj of finalPages) {
+        const pageLines = reconstructLinesFromPdfItems(pObj.items || []);
         if (pageLines.length > 0) {
             allLines.push(...pageLines);
-            pageBlocks.push(`--- Pagina ${p} ---\n${pageLines.join('\n')}`);
+            pageBlocks.push(`--- Pagina ${pObj.page} ---\n${pageLines.join('\n')}`);
         } else {
-            pageBlocks.push(`--- Pagina ${p} ---\n(Nessun testo selezionabile trovato in questa pagina)`);
+            pageBlocks.push(`--- Pagina ${pObj.page} ---\n(Nessun testo selezionabile trovato in questa pagina)`);
         }
     }
 
@@ -280,7 +753,8 @@ async function extractTextFromPdfArrayBuffer(arrayBuffer) {
         plainText: plainContent,
         lines: allLines,
         alphaNumCount,
-        isLikelyScanned
+        isLikelyScanned,
+        usedPuaDecoder
     };
 }
 
@@ -311,11 +785,11 @@ function detectCertificateCategory(text, fileName = '') {
 
     const rules = [
         // CRM / Materiali di riferimento / CoA
-        { cat: 'crm', weight: 5, re: /\b(?:certificate\s+of\s+analysis|certificato\s+di\s+analisi|certified\s+reference\s+material|materiale\s+di\s+riferimento|ISO\s*(?:17034|Guide\s*34)|\bCRM\b|\bCoA\b)\b/i },
-        { cat: 'crm', weight: 4, re: /\b(?:certified\s+(?:value|concentration)|valore\s+certificato|concentrazione\s+certificata)\b/i },
-        { cat: 'crm', weight: 2, re: /\b(?:lot(?:to)?|batch)\s*(?:no\.?|n\.|#|:)/i },
-        { cat: 'crm', weight: 2, re: /\b(?:mg\/L|µg\/L|ug\/L|µg\/mL|ug\/mL|mg\/kg|HNO3|HCl|matrice|matrix|solvente|solvent)\b/i },
-        { cat: 'crm', weight: 2, re: /\b(?:CPAchem|Sigma-Aldrich|Supelco|Merck|LGC|Ultra\s*Scientific|Inorganic\s*Ventures|VHG|NIST\s*SRM)\b/i },
+        { cat: 'crm', weight: 5, re: /\b(?:certificate\s+of\s+analysis|certificato\s+di\s+analisi|certified\s+reference\s+material|reference\s+material|materiale\s+di\s+riferimento|ISO\s*(?:17034|33401|Guide\s*34)|\bCRM\b|\bCoA\b)\b/i },
+        { cat: 'crm', weight: 4, re: /\b(?:certified\s+(?:value|concentration)s?|valore\s+certificato|concentrazione\s+certificata|grav\.?\s*conc\.?|component\s+name)\b/i },
+        { cat: 'crm', weight: 2, re: /\b(?:lot(?:to)?|batch)\s*(?:no\.?|number|n\.|#|:)/i },
+        { cat: 'crm', weight: 2, re: /\b(?:mg\/L|µg\/L|μg\/L|ug\/L|µg\/mL|μg\/mL|ug\/mL|mg\/kg|HNO3|HCl|matrice|matrix|solvente|solvent|CAS\s*#?)\b/i },
+        { cat: 'crm', weight: 3, re: /\b(?:CPAchem|Sigma-Aldrich|Supelco|Merck|LGC|Dr\.?\s*Ehrenstorfer|Agilent|Restek|AccuStandard|Ultra\s*Scientific|Inorganic\s*Ventures|SPEX\s*CertiPrep|VHG|Wellington|Chiron|Absolute\s*Standards|O2si|Lab\s*Instruments|Carlo\s*Erba|NIST\s*SRM|ERM|BAM)\b/i },
 
         // Pipette / Micropipette
         { cat: 'pipette', weight: 6, re: /\b(?:ISO\s*8655|micropipett[ae]|pipett[ae]\s+a\s+pistone|piston\s+pipette|pipette\s+calibration|taratura\s+pipett[ae])\b/i },
@@ -402,7 +876,7 @@ function extractLabeledValue(lines, regexList, maxLen = 120) {
             if (m && m[1]) {
                 let val = m[1].trim();
                 // Tronca se incontra un'altra etichetta evidente sulla stessa riga (separata da doppio spazio)
-                val = val.split(/\s{2,}(?:Data|Date|Lotto|Lot|Matricola|Serial|Scadenza|Expiry|Modello|Model|Costruttore|Manufacturer|Codice|Code|Ente|Issuer)\b/i)[0].trim();
+                val = val.split(/\s{2,}(?:Data|Date|Lotto|Lot|Matricola|Serial|Scadenza|Expir(?:y|ation)|Modello|Model|Costruttore|Manufacturer|Codice|Code|Ente|Issuer|Product|Catalog(?:ue)?|Storage|Container|Pkg|Ship|Balance)\b/i)[0].trim();
                 val = val.replace(/^[:;–—\s]+|^-\s+|[:;\s]+$/g, '').trim();
                 if (val && val.length <= maxLen) return val;
             }
@@ -415,37 +889,49 @@ function extractDatesFromLines(lines) {
     let issueDate = '';
     let expiryDate = '';
 
-    const issueKeywords = /(?:data\s*(?:di\s*)?(?:emissione|taratura|rilascio|certificato|prova|verifica)|emesso\s*il|rilasciato\s*il|date\s+of\s+(?:issue|calibration)|issue\s*date|calibration\s*date|certified\s*date|test\s*date)/i;
+    const issuePrimaryKeywords = /(?:data\s*(?:di\s*)?(?:emissione|taratura|rilascio|certificato|prova|verifica)|emesso\s*il|rilasciato\s*il|lot\s+issue\s*date|date\s+of\s+(?:issue|calibration|certification)|issue\s*date|calibration\s*date|certified\s*date|date\s+passed|date\s+certified|release\s*date|test\s*date)/i;
+    const issueSecondaryKeywords = /(?:date\s+mixed|manufactured\s*date|preparation\s*date)/i;
     const expiryKeywords = /(?:data\s*(?:di\s*)?(?:scadenza|prossima\s*taratura)|scadenza|valido\s*(?:fino\s*a(?:l)?|entro)|validit[àa]|prossima\s*(?:taratura|verifica)|expir(?:y|ation)\s*date|valid\s*until|recalibration\s*(?:due|date)|next\s*calibration|use\s*by|best\s*before)/i;
 
+    let secondaryIssueDate = '';
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
         const nextLine = lines[i + 1] || '';
 
-        if (!issueDate && issueKeywords.test(line)) {
-            const idx = line.search(issueKeywords);
+        if (!issueDate && issuePrimaryKeywords.test(line)) {
+            const idx = line.search(issuePrimaryKeywords);
             const after = line.slice(idx);
-            const candidate = parseFlexibleDate(after, false) || parseFlexibleDate(nextLine, false);
+            const mIss = after.match(issuePrimaryKeywords);
+            const afterLabel = mIss ? after.slice(mIss[0].length) : after;
+            const candidate = parseFlexibleDate(afterLabel, false) || parseFlexibleDate(nextLine, false);
             if (candidate) issueDate = candidate;
+        } else if (!secondaryIssueDate && issueSecondaryKeywords.test(line)) {
+            const idx = line.search(issueSecondaryKeywords);
+            const after = line.slice(idx);
+            const mIss = after.match(issueSecondaryKeywords);
+            const afterLabel = mIss ? after.slice(mIss[0].length) : after;
+            const candidate = parseFlexibleDate(afterLabel, false) || parseFlexibleDate(nextLine, false);
+            if (candidate) secondaryIssueDate = candidate;
         }
 
         if (!expiryDate && expiryKeywords.test(line)) {
             const idx = line.search(expiryKeywords);
             const after = line.slice(idx);
-            // Evita di catturare la data di emissione se entrambe sono sulla stessa riga
             const mExp = after.match(expiryKeywords);
             const afterLabel = mExp ? after.slice(mExp[0].length) : after;
             const candidate = parseFlexibleDate(afterLabel, true) || parseFlexibleDate(nextLine, true);
             if (candidate) expiryDate = candidate;
         }
     }
+    if (!issueDate && secondaryIssueDate) {
+        issueDate = secondaryIssueDate;
+    }
 
-    // Fallback: se è presente una riga con entrambe le date (es. "Emissione: 10/01/2026  Scadenza: 10/01/2027")
-    // già gestito sopra perché slice parte dalla keyword specifica.
-    // Fallback generico se nessuna data di emissione è stata trovata: cerca la prima data completa del documento
+    // Fallback generico se nessuna data di emissione è stata trovata: ignora righe di revisione modulo ("rev.")
     if (!issueDate) {
         const allDates = [];
         for (const line of lines) {
+            if (/\brev\.?\b/i.test(line)) continue;
             const found = parseFlexibleDate(line, false);
             if (found && found !== expiryDate) {
                 allDates.push(found);
@@ -460,10 +946,56 @@ function extractDatesFromLines(lines) {
     return { issueDate, expiryDate };
 }
 
-function extractCommonCertificateMetadata(text, lines, fileName = '') {
+const KNOWN_ISSUER_AND_BRAND_PATTERNS = [
+    { label: 'Agilent Technologies', re: /\b(?:Agilent(?:\s+Technologies)?|agilent\.com)\b/i },
+    { label: 'Restek', re: /\b(?:Restek|restek\.com)\b/i },
+    { label: 'CPAchem', re: /\b(?:CPAchem|cpachem\.com)\b/i },
+    { label: 'LGC / Dr. Ehrenstorfer', re: /\b(?:Dr\.?\s*Ehrenstorfer|LGC\s*Standards?|lgcstandards\.com)\b/i },
+    { label: 'AccuStandard', re: /\b(?:AccuStandard|accustandard\.com)\b/i },
+    { label: 'Ultra Scientific', re: /\b(?:Ultra\s*Scientific|ultrasci\.com)\b/i },
+    { label: 'Merck / Sigma-Aldrich (Supelco)', re: /\b(?:Sigma-Aldrich|Supelco|Merck\s*(?:KGaA|Life\s*Science|Millipore)?|sigmaaldrich\.com)\b/i },
+    { label: 'Inorganic Ventures', re: /\b(?:Inorganic\s*Ventures|inorganicventures\.com)\b/i },
+    { label: 'SPEX CertiPrep', re: /\b(?:SPEX\s*CertiPrep|spexcertiprep\.com)\b/i },
+    { label: 'VHG Labs', re: /\b(?:VHG\s*Labs?|vhglabs\.com)\b/i },
+    { label: 'Wellington Laboratories', re: /\b(?:Wellington\s*Laboratories?|well-labs\.com)\b/i },
+    { label: 'Chiron AS', re: /\b(?:Chiron\s*AS|chiron\.no)\b/i },
+    { label: 'Absolute Standards', re: /\b(?:Absolute\s*Standards?|absolutestandards\.com)\b/i },
+    { label: 'O2si Smart Solutions', re: /\b(?:O2si|o2si\.com)\b/i },
+    { label: 'Lab Instruments', re: /\b(?:Lab\s*Instruments|labinstruments\.it)\b/i },
+    { label: 'Carlo Erba Reagents', re: /\b(?:Carlo\s*Erba|carloerbareagents\.com)\b/i },
+    { label: 'PanReac AppliChem', re: /\b(?:PanReac\s*AppliChem|AppliChem)\b/i },
+    { label: 'Honeywell Fluka', re: /\b(?:Honeywell\s*(?:Fluka|Riedel)|Fluka)\b/i },
+    { label: 'High-Purity Standards', re: /\b(?:High-Purity\s*Standards)\b/i },
+    { label: 'NIST', re: /\b(?:NIST\s*SRM|National\s+Institute\s+of\s+Standards)\b/i },
+    { label: 'JRC / ERM', re: /\b(?:European\s+Reference\s+Materials?|IRMM|JRC\s*Geel)\b/i },
+    { label: 'BAM', re: /\b(?:Bundesanstalt\s+f[üu]r\s+Materialforschung|BAM\s*Certified)\b/i },
+    { label: 'Trescal', re: /\b(?:Trescal(?:\s*Italia)?)\b/i },
+    { label: 'Mettler-Toledo', re: /\b(?:Mettler[\s-]Toledo)\b/i },
+    { label: 'Sartorius', re: /\b(?:Sartorius(?:\s*(?:Stedim|Lab|Italia))?)\b/i },
+    { label: 'Eppendorf', re: /\b(?:Eppendorf)\b/i },
+    { label: 'Gilson', re: /\b(?:Gilson)\b/i },
+    { label: 'Brand GmbH', re: /\b(?:Brand\s*(?:GmbH|BLAUBRAND|Transferpette))\b/i },
+    { label: 'Radwag', re: /\b(?:Radwag)\b/i },
+    { label: 'Simco', re: /\b(?:Simco)\b/i }
+];
+
+function detectKnownIssuerOrBrand(text) {
+    if (!text) return '';
+    const latMatch = text.match(/\b(Centro\s+LAT\s*\d+[^\n,]{0,40}|SIT\s*\d+)\b/i);
+    if (latMatch) return latMatch[1].trim();
+    for (const item of KNOWN_ISSUER_AND_BRAND_PATTERNS) {
+        if (item.re.test(text)) return item.label;
+    }
+    return '';
+}
+
+function extractCommonCertificateMetadata(text, lines, fileName = '', category = '') {
     const { issueDate, expiryDate } = extractDatesFromLines(lines);
 
-    let certificateNumber = extractLabeledValue(lines, [
+    // Esclude le righe che descrivono certificati di accreditamento aziendale (ISO 9001/17025/17034, ANAB, TUV, FM)
+    const nonAccredLines = lines.filter(l => !/(?:ISO\s*(?:9001|17025|17034)|ISO\/IEC\s*17025|ANAB|TUV|SUD|Quality\s+System|Registered\s+Quality|Cert\s*(?:No\.?|#)\s*(?:AR|AT|FM)\b)/i.test(l));
+
+    let certificateNumber = extractLabeledValue(nonAccredLines, [
         /(?:certificato\s*(?:di\s*(?:taratura|analisi)\s*)?(?:n\.?|n°|no\.?|numero|#)|rapporto\s*(?:di\s*(?:taratura|prova)\s*)?(?:n\.?|n°|no\.?|numero)|certificate\s*(?:no\.?|number|#)|calibration\s*report\s*(?:no\.?|#)|report\s*(?:no\.?|#)|doc\.?\s*(?:no\.?|n\.?))\s*[:\-–]?\s*([A-Za-z0-9/_.-]{3,60})/i,
         /\b((?:LAT|SIT|ACCREDIA|CERT|COA|CAL)[\s/_-]*\d{2,6}[\s/_-]*[A-Za-z0-9/_-]{0,30})\b/
     ], 60);
@@ -472,32 +1004,38 @@ function extractCommonCertificateMetadata(text, lines, fileName = '') {
     certificateNumber = certificateNumber.replace(/\s+(?:del|dated|page|pag\.?)$/i, '').trim();
 
     let issuer = extractLabeledValue(lines, [
-        /(?:ente\s*emittente|laboratorio\s*di\s*taratura|centro\s*(?:di\s*taratura|LAT)|emesso\s*da|issued\s*by|calibration\s*laboratory|accreditation\s*body|produttore\s*certificato)\s*[:\-–]\s*(.+)/i
+        /(?:ente\s*emittente|laboratorio\s*di\s*taratura|centro\s*(?:di\s*taratura|LAT)|emesso\s*da|issued\s*by|produced\s*by|manufactured\s*by|certified\s*by|calibration\s*laboratory|reference\s*material\s*producer|produttore\s*certificato)\s*[:\-–]\s*(.+)/i
     ], 100);
 
     if (!issuer) {
-        const issuerBrandMatch = text.match(/\b(Centro\s+LAT\s*\d+[^\n,]{0,40}|ACCREDIA[^\n,]{0,30}|Trescal[^\n,]{0,30}|CPAchem[^\n,]{0,30}|Merck\s*(?:KGaA|Life\s*Science)?|Sigma-Aldrich|Supelco|LGC\s*Standards?|Mettler[\s-]Toledo|Sartorius|Eppendorf|Gilson|Brand\s*GmbH|Radwag|Trescal\s*Italia|Simco|SIT\s*\d+)\b/i);
-        if (issuerBrandMatch) {
-            issuer = issuerBrandMatch[1].trim();
-        }
+        issuer = detectKnownIssuerOrBrand(text);
     }
 
     let code = extractLabeledValue(lines, [
-        /(?:codice\s*interno|id\s*interno|identificativo(?:\s*interno)?|codice\s*strumento|id\s*(?:strumento|pipetta|bilancia)|asset\s*id|tag\s*id|codice\s*prodotto|cod\.?\s*art\.?|product\s*(?:code|no\.?)|catalog(?:ue)?\s*(?:no\.?|#)|cat\.?\s*no\.?|part\s*no\.?)\s*[:\-–]\s*([A-Za-z0-9/_.\- ]{2,45})/i
+        /(?:codice\s*interno|id\s*interno|identificativo(?:\s*interno)?|codice\s*strumento|id\s*(?:strumento|pipetta|bilancia)|asset\s*id|tag\s*id|codice\s*prodotto|cod\.?\s*art\.?|product\s*(?:code|number|no\.?)|catalog(?:ue)?\s*(?:no\.?|number|#)|cat\.?\s*no\.?|part\s*(?:no\.?|number))\s*[:\-–]\s*([A-Za-z0-9/_.\-]{2,45})/i
     ], 45);
 
     let serialOrLot = extractLabeledValue(lines, [
-        /(?:n\.?\s*(?:di\s*)?serie|matricola|serial\s*(?:no\.?|number|#)|s\/n|lotto(?:\s*n\.?)?|lot\s*(?:no\.?|number|#)?|batch\s*(?:no\.?|#)?)\s*[:\-–]\s*([A-Za-z0-9/_.\-]{2,45})/i
+        /(?:n\.?\s*(?:di\s*)?serie|matricola|serial\s*(?:no\.?|number|#)|s\/n|lotto(?:\s*n\.?)?|lot\s*(?:no\.?|number|#)?|batch\s*(?:no\.?|number|#)?)\s*[:\-–]\s*([A-Za-z0-9/_.\-]{2,45})/i
     ], 45);
 
     let manufacturer = extractLabeledValue(lines, [
-        /(?:costruttore|produttore|marca|fabbricante|manufacturer|brand|make)\s*[:\-–]\s*([^\n|;]{2,60})/i
+        /(?:costruttore|produttore|marca|fabbricante|manufacturer|brand|make|supplier)\s*[:\-–]\s*([^\n|;]{2,60})/i
     ], 60);
 
     if (!manufacturer) {
-        const brandRe = /\b(Mettler[\s-]Toledo|Sartorius|Eppendorf|Gilson|Brand|Radwag|Kern|Ohaus|Gibertini|CPAchem|Merck|Sigma-Aldrich|Supelco|LGC|Hanna\s*Instruments|Testo|Fluke|VWR|Thermo\s*Scientific|Duran|Hirschmann)\b/i;
+        manufacturer = detectKnownIssuerOrBrand(text);
+    }
+    if (!manufacturer) {
+        const brandRe = /\b(Hanna\s*Instruments|Testo|Fluke|VWR|Thermo\s*Scientific|Duran|Hirschmann|Kern|Ohaus|Gibertini)\b/i;
         const bm = text.match(brandRe);
         if (bm) manufacturer = bm[1].trim();
+    }
+
+    // Nei CoA/CRM il produttore coincide spesso con l'ente emittente
+    if (category === 'crm') {
+        if (!issuer && manufacturer) issuer = manufacturer;
+        if (!manufacturer && issuer) manufacturer = issuer;
     }
 
     let model = extractLabeledValue(lines, [
@@ -505,7 +1043,7 @@ function extractCommonCertificateMetadata(text, lines, fileName = '') {
     ], 60);
 
     let name = extractLabeledValue(lines, [
-        /(?:oggetto\s*(?:della\s*taratura)?|descrizione(?:\s*strumento|\s*prodotto)?|strumento|denominazione|product\s*name|material\s*name|analyte|instrument\s*description|item\s*calibrated|description)\s*[:\-–]\s*([^\n]{3,110})/i
+        /(?:oggetto\s*(?:della\s*taratura)?|descrizione(?:\s*strumento|\s*prodotto)?|strumento|denominazione|product\s*name|material\s*name|instrument\s*description|item\s*calibrated|description)\s*[:\-–]\s*([^\n]{3,110})/i
     ], 110);
 
     // Se manca il codice, usa la matricola/lotto oppure un codice pulito dal nome del file
@@ -524,11 +1062,25 @@ function extractCommonCertificateMetadata(text, lines, fileName = '') {
         }
     }
 
+    // Nei CoA dei CRM molti produttori (es. Agilent, Restek) identificano il certificato con Prodotto + Lotto
+    if (!certificateNumber && category === 'crm') {
+        if (code && serialOrLot && code !== serialOrLot) {
+            certificateNumber = `CoA ${code} / ${serialOrLot}`;
+        } else if (serialOrLot) {
+            certificateNumber = `CoA ${serialOrLot}`;
+        } else if (code) {
+            certificateNumber = `CoA ${code}`;
+        }
+    }
+
     // Note automatiche di accreditamento se presenti nel documento
     const noteBadges = [];
     if (/\bACCREDIA\b/i.test(text)) noteBadges.push('Accreditato ACCREDIA');
+    if (/\bANAB\b/i.test(text)) noteBadges.push('Accreditato ANAB');
+    if (/\bA2LA\b/i.test(text)) noteBadges.push('Accreditato A2LA');
     if (/\bISO(?:\/IEC)?\s*17025\b/i.test(text)) noteBadges.push('ISO/IEC 17025');
     if (/\bISO\s*17034\b/i.test(text)) noteBadges.push('ISO 17034');
+    if (/\bISO\s*33401\b/i.test(text)) noteBadges.push('ISO 33401');
     if (/\bEURAMET\s*cg-?18\b/i.test(text)) noteBadges.push('EURAMET cg-18');
     if (/\bISO\s*8655\b/i.test(text)) noteBadges.push('ISO 8655');
 
@@ -548,14 +1100,256 @@ function extractCommonCertificateMetadata(text, lines, fileName = '') {
 
 function normalizeCrmUnit(rawUnit) {
     if (!rawUnit) return 'mg/L';
-    const u = rawUnit.trim().replace(/\s+/g, '');
+    const u = String(rawUnit).trim().replace(/\s+/g, '');
     if (/^mg\/l$/i.test(u) || /^ppm$/i.test(u)) return 'mg/L';
     if (/^(?:µ|μ|u)g\/l$/i.test(u) || /^ppb$/i.test(u)) return 'µg/L';
     if (/^g\/l$/i.test(u)) return 'g/L';
     if (/^%$/i.test(u) || /^%(?:w\/w|v\/v|m\/m|w\/v)?$/i.test(u)) return '%';
     if (/^mg\/kg$/i.test(u)) return 'mg/kg';
-    if (/^(?:µ|μ|u)g\/ml$/i.test(u)) return 'µg/mL';
+    if (/^(?:µ|μ|u)g\/m[l1k]$/i.test(u)) return 'µg/mL';
+    if (/^mg\/m[l1k]$/i.test(u)) return 'mg/mL';
+    if (/^ng\/m[l1k]$/i.test(u)) return 'ng/mL';
     return 'Altro';
+}
+
+// Helper condiviso (retrocompatibile) che restituisce sempre l'array normalizzato dei componenti CRM.
+// Se il certificato è un CRM singolo legacy (senza array components), lo converte al volo in 1 componente.
+function getNormalizedCrmComponents(metrology) {
+    const m = metrology || {};
+    if (Array.isArray(m.components) && m.components.length > 0) {
+        return m.components
+            .filter(c => c && typeof c === 'object')
+            .map((c, idx) => ({
+                name: String(c.name || '').trim() || `Componente ${idx + 1}`,
+                cas: String(c.cas || '').trim(),
+                lot: String(c.lot || '').trim(),
+                purity: String(c.purity || '').trim(),
+                nominalValue: (c.nominalValue !== '' && c.nominalValue !== null && c.nominalValue !== undefined && Number.isFinite(Number(c.nominalValue)))
+                    ? Number(c.nominalValue)
+                    : null,
+                uncertainty: (c.uncertainty !== '' && c.uncertainty !== null && c.uncertainty !== undefined && Number.isFinite(Number(c.uncertainty)))
+                    ? Math.abs(Number(c.uncertainty))
+                    : null,
+                unit: String(c.unit || m.unit || 'mg/L').trim(),
+                k: (c.k !== '' && c.k !== null && c.k !== undefined && Number.isFinite(Number(c.k)) && Number(c.k) > 0)
+                    ? Number(c.k)
+                    : (Number.isFinite(Number(m.k)) && Number(m.k) > 0 ? Number(m.k) : 2)
+            }));
+    }
+    const hasLegacySingle = (m.nominalValue !== null && m.nominalValue !== undefined && m.nominalValue !== '')
+        || (m.uncertainty !== null && m.uncertainty !== undefined && m.uncertainty !== '');
+    if (hasLegacySingle) {
+        return [{
+            name: String(m.primaryAnalyteName || 'Componente certificato').trim(),
+            cas: '',
+            lot: '',
+            purity: '',
+            nominalValue: (m.nominalValue !== '' && m.nominalValue !== null && m.nominalValue !== undefined && Number.isFinite(Number(m.nominalValue)))
+                ? Number(m.nominalValue)
+                : null,
+            uncertainty: (m.uncertainty !== '' && m.uncertainty !== null && m.uncertainty !== undefined && Number.isFinite(Number(m.uncertainty)))
+                ? Math.abs(Number(m.uncertainty))
+                : null,
+            unit: String(m.unit || 'mg/L').trim(),
+            k: Number.isFinite(Number(m.k)) && Number(m.k) > 0 ? Number(m.k) : 2
+        }];
+    }
+    return [];
+}
+
+function cleanCrmComponentName(raw) {
+    let s = String(raw || '').trim();
+    // Rimuove eventuale numero di ordine eluizione iniziale (es. "1  a,a,a-Trifluorotoluene", ma NON "1,2-dichloroethane")
+    s = s.replace(/^\d{1,3}\s+(?=[A-Za-z(αβγ])/, '');
+    s = s.replace(/^[\u2022•\-–—|:]+\s*/, '').replace(/\s{2,}/g, ' ').trim();
+    return s;
+}
+
+function isLikelyCrmHeaderOrNoteLine(line) {
+    if (!line) return true;
+    const t = line.trim();
+    if (t.length < 4) return true;
+    if (/^(?:component\s+name|compound(?:\s+name)?(?:\s{2,}|$)|analyte(?:\s+name)?(?:\s{2,}|$)|elution(?:\s+order)?(?:\s{2,}|$)|order(?:\s{2,}|$)|certified\s+values|grav\.?\s*conc|expanded\s+uncertainty|page\s*:?\s*\d|pagina\s+\d|matrix\s*:|solvent\s*:|storage\b|expiration\b|description\s*:|product\s+name|product\s+number|catalog\s+no|lot\s+no|lot\s+number|\*)/i.test(t)) {
+        return true;
+    }
+    // Esclude frasi lunghe di note/istruzioni
+    if (t.length > 180 && /\.\s+[A-Z]/.test(t)) return true;
+    return false;
+}
+
+function extractCrmComponents(text, lines, defaultK = 2) {
+    const components = [];
+    const seenKeys = new Set();
+
+    const numPat = '(\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?)';
+    const unitPat = '(mg\\/L|µg\\/L|μg\\/L|ug\\/L|g\\/L|mg\\/kg|µg\\/m[l1k]|μg\\/m[l1k]|ug\\/m[l1k]|mg\\/m[l1k]|ng\\/m[l1k]|%|ppm|ppb)';
+
+    // Pattern A (stile Agilent / LGC / CPAchem): "<Name>  <Conc>  ±  <Unc>  <Unit>  [CAS]  [Lot]"
+    const reCompact = new RegExp(`^(.+?)\\s+${numPat}\\s*(?:±|\\+\\/-|\\+-)\\s*${numPat}\\s*${unitPat}(?:\\s+(.*))?$`, 'i');
+
+    // Pattern B (stile Restek / tabellare): "[Order] <Name>  <CAS>  [Lot]  [Purity%]  <Conc> <Unit>  +/- <Unc>"
+    const reRestek = new RegExp(`^(?:\\d{1,3}\\s+)?(.+?)\\s+(\\d{2,7}-\\d{2}-\\d)\\s+([A-Za-z0-9._-]{3,25})\\s+(?:(\\d+(?:[.,]\\d+)?%)\\s+)?${numPat}\\s*${unitPat}\\s*(?:±|\\+\\/-|\\+-)\\s*${numPat}(?:\\s*${unitPat})?\\s*$`, 'i');
+
+    // Pattern C (unità ripetuta / prima del ±): "<Name>  [CAS]  <Conc> <Unit>  ±  <Unc> [Unit] [extra]"
+    const reUnitBeforePm = new RegExp(`^(.+?)\\s+${numPat}\\s*${unitPat}\\s*(?:±|\\+\\/-|\\+-)\\s*${numPat}(?:\\s*${unitPat})?(?:\\s+(.*))?$`, 'i');
+
+    // Pattern D (tabella con CAS esplicito e due numeri Conc + Unc separati da spazi, senza ±)
+    const reTableWithCas = new RegExp(`^(?:\\d{1,3}\\s+)?(.+?)\\s+(\\d{2,7}-\\d{2}-\\d)\\s+(?:[A-Za-z0-9._-]{3,25}\\s+)?${numPat}\\s+${numPat}\\s*${unitPat}(?:\\s+(.*))?$`, 'i');
+
+    const pushComponent = (comp) => {
+        const name = cleanCrmComponentName(comp.name);
+        if (!name || name.length < 2 || name.length > 110) return;
+        if (/^(?:total|note|notes|page|matrix|solvent|storage|temperature|temp|pressure|column|split|inj|det|carrier|purity|cas\b|lot\b)/i.test(name)) return;
+        if (comp.nominalValue === null || !Number.isFinite(comp.nominalValue) || comp.nominalValue <= 0) return;
+        if (comp.uncertainty !== null && (!Number.isFinite(comp.uncertainty) || comp.uncertainty < 0)) return;
+        // Evita di catturare l'intestazione descrittiva tipo "a,a,a-Trifluorotoluene 2000µg/mL, P&T Methanol" senza incertezza
+        if (comp.uncertainty === null) return;
+
+        const key = `${name.toLowerCase()}|${comp.cas || ''}|${comp.nominalValue}|${comp.uncertainty}`;
+        if (seenKeys.has(key)) return;
+        seenKeys.add(key);
+
+        components.push({
+            name,
+            cas: comp.cas || '',
+            lot: comp.lot || '',
+            purity: comp.purity || '',
+            nominalValue: cleanPdfNumericValue(comp.nominalValue),
+            uncertainty: cleanPdfNumericValue(comp.uncertainty),
+            unit: normalizeCrmUnit(comp.unit),
+            k: defaultK
+        });
+    };
+
+    for (const rawLine of lines) {
+        if (isLikelyCrmHeaderOrNoteLine(rawLine)) continue;
+        const line = rawLine.trim();
+
+        // 1. Prova prima stile Restek (contiene CAS + Lotto + Purezza + Conc + Unit + +/- Unc)
+        let m = line.match(reRestek);
+        if (m) {
+            const conc = parseLocaleFloat(m[5]);
+            let unc = parseLocaleFloat(m[7]);
+            const unit = normalizeCrmUnit(m[6]);
+            if (m[8] === '%' && unit !== '%' && conc !== null && unc !== null) {
+                unc = (conc * unc) / 100;
+            }
+            pushComponent({
+                name: m[1],
+                cas: m[2],
+                lot: m[3],
+                purity: m[4] || '',
+                nominalValue: conc,
+                uncertainty: unc,
+                unit
+            });
+            continue;
+        }
+
+        // 2. Prova stile Agilent / LGC / CPAchem ("naphthalene  200.5  ±  1.0  μg/mL  91-20-3  RM10445")
+        m = line.match(reCompact);
+        if (m) {
+            let leftPart = m[1].trim();
+            const conc = parseLocaleFloat(m[2]);
+            let unc = parseLocaleFloat(m[3]);
+            const unit = normalizeCrmUnit(m[4]);
+            const tail = (m[5] || '').trim();
+
+            let cas = '';
+            let lot = '';
+            let purity = '';
+
+            // Controlla se CAS è nella coda (Agilent) o nella parte sinistra (altri produttori)
+            const casTail = tail.match(/\b(\d{2,7}-\d{2}-\d)\b/);
+            if (casTail) {
+                cas = casTail[1];
+                const afterCas = tail.slice(tail.indexOf(cas) + cas.length).trim();
+                const lotMatch = afterCas.match(/^([A-Za-z0-9._-]{3,25})\b/);
+                if (lotMatch) lot = lotMatch[1];
+            } else {
+                const casLeft = leftPart.match(/\s+(\d{2,7}-\d{2}-\d)\b/);
+                if (casLeft) {
+                    cas = casLeft[1];
+                    leftPart = leftPart.slice(0, leftPart.indexOf(casLeft[0])).trim();
+                }
+            }
+            const purMatch = (tail + ' ' + leftPart).match(/\b(\d+(?:[.,]\d+)?%)\b/);
+            if (purMatch) purity = purMatch[1];
+
+            // Evita frasi descrittive dove leftPart ha troppi spazi/parole non chimiche
+            const wordCount = leftPart.split(/\s+/).length;
+            if (wordCount <= 10 || cas) {
+                pushComponent({
+                    name: leftPart,
+                    cas,
+                    lot,
+                    purity,
+                    nominalValue: conc,
+                    uncertainty: unc,
+                    unit
+                });
+                continue;
+            }
+        }
+
+        // 3. Prova unità prima di ± ("Lead  1000 mg/L  ±  4 mg/L" o "Analyte  CAS  100 µg/mL  ± 1.2 %")
+        m = line.match(reUnitBeforePm);
+        if (m) {
+            let leftPart = m[1].trim();
+            const conc = parseLocaleFloat(m[2]);
+            const unit = normalizeCrmUnit(m[3]);
+            let unc = parseLocaleFloat(m[4]);
+            const uncUnit = m[5] ? normalizeCrmUnit(m[5]) : unit;
+            const tail = (m[6] || '').trim();
+            if (uncUnit === '%' && unit !== '%' && conc !== null && unc !== null) {
+                unc = (conc * unc) / 100;
+            }
+            let cas = '';
+            let lot = '';
+            const casLeft = leftPart.match(/\s+(\d{2,7}-\d{2}-\d)\b/);
+            if (casLeft) {
+                cas = casLeft[1];
+                leftPart = leftPart.slice(0, leftPart.indexOf(casLeft[0])).trim();
+            } else {
+                const casTail = tail.match(/\b(\d{2,7}-\d{2}-\d)\b/);
+                if (casTail) cas = casTail[1];
+            }
+            const wordCount = leftPart.split(/\s+/).length;
+            if (wordCount <= 10 || cas) {
+                pushComponent({
+                    name: leftPart,
+                    cas,
+                    lot,
+                    purity: '',
+                    nominalValue: conc,
+                    uncertainty: unc,
+                    unit
+                });
+                continue;
+            }
+        }
+
+        // 4. Tabella con CAS esplicito senza simbolo ± ("Analyte  91-20-3  200.0  1.0  µg/mL")
+        m = line.match(reTableWithCas);
+        if (m) {
+            const conc = parseLocaleFloat(m[3]);
+            const unc = parseLocaleFloat(m[4]);
+            const unit = normalizeCrmUnit(m[5]);
+            if (conc !== null && unc !== null && unc <= conc * 0.5) {
+                pushComponent({
+                    name: m[1],
+                    cas: m[2],
+                    lot: '',
+                    purity: '',
+                    nominalValue: conc,
+                    uncertainty: unc,
+                    unit
+                });
+            }
+        }
+    }
+
+    return components;
 }
 
 function extractCrmMetrology(text, lines) {
@@ -565,27 +1359,42 @@ function extractCrmMetrology(text, lines) {
     let k = 2;
     let matrix = '';
 
-    // 1. Forma compatta: "1000 ± 5 mg/L" o "1000,0 +/- 4,8 µg/mL"
-    const unitGroup = '(mg\\/L|µg\\/L|μg\\/L|ug\\/L|g\\/L|mg\\/kg|µg\\/mL|μg\\/mL|ug\\/mL|%|ppm|ppb)';
-    const pairRe = new RegExp(`(\\d+(?:[.,]\\d+)?)\\s*(?:±|\\+\\/-|\\+-)\\s*(\\d+(?:[.,]\\d+)?)\\s*${unitGroup}`, 'i');
+    // 0. Fattore di copertura k
+    const kMatch = text.match(/(?:fattore\s*di\s*copertura|coverage\s*factor(?:\s+of)?)\s*[:=]?\s*(\d+(?:[.,]\d+)?)|\bk\s*=\s*(\d+(?:[.,]\d+)?)/i);
+    if (kMatch) {
+        const parsedK = parseLocaleFloat(kMatch[1] || kMatch[2]);
+        if (parsedK !== null && parsedK > 0 && parsedK <= 10) k = parsedK;
+    }
 
-    // Dai priorità alle righe che contengono parole chiave CRM
+    // 1. Estrai eventuale tabella multi-componente (anche 1, 20, 40+ analiti)
+    const components = extractCrmComponents(text, lines, k);
+    if (components.length > 0) {
+        nominalValue = components[0].nominalValue;
+        uncertainty = components[0].uncertainty;
+        unit = components[0].unit || 'mg/L';
+    }
+
+    // 2. Fallback singolo componente se nessuna riga tabellare è stata trovata
+    const numPat = '(\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?)';
+    const unitGroup = '(mg\\/L|µg\\/L|μg\\/L|ug\\/L|g\\/L|mg\\/kg|µg\\/m[l1k]|μg\\/m[l1k]|ug\\/m[l1k]|mg\\/m[l1k]|ng\\/m[l1k]|%|ppm|ppb)';
+    const pairRe = new RegExp(`${numPat}\\s*(?:±|\\+\\/-|\\+-)\\s*${numPat}\\s*${unitGroup}`, 'i');
     const priorityLines = lines.filter(l => /(?:certificat|concentraz|valore|value|conc\.?|titolo|purity|purezza|assay|standard)/i.test(l));
     const searchOrder = [...priorityLines, ...lines];
 
-    for (const line of searchOrder) {
-        const m = line.match(pairRe);
-        if (m) {
-            nominalValue = parseLocaleFloat(m[1]);
-            uncertainty = parseLocaleFloat(m[2]);
-            unit = normalizeCrmUnit(m[3]);
-            break;
+    if (nominalValue === null) {
+        for (const line of searchOrder) {
+            const m = line.match(pairRe);
+            if (m) {
+                nominalValue = parseLocaleFloat(m[1]);
+                uncertainty = parseLocaleFloat(m[2]);
+                unit = normalizeCrmUnit(m[3]);
+                break;
+            }
         }
     }
 
-    // 2. Forma con unità ripetuta: "1000 mg/L ± 5 mg/L"
     if (nominalValue === null) {
-        const pairRepRe = new RegExp(`(\\d+(?:[.,]\\d+)?)\\s*${unitGroup}\\s*(?:±|\\+\\/-|\\+-)\\s*(\\d+(?:[.,]\\d+)?)\\s*${unitGroup}?`, 'i');
+        const pairRepRe = new RegExp(`${numPat}\\s*${unitGroup}\\s*(?:±|\\+\\/-|\\+-)\\s*${numPat}\\s*${unitGroup}?`, 'i');
         for (const line of searchOrder) {
             const m = line.match(pairRepRe);
             if (m) {
@@ -597,9 +1406,8 @@ function extractCrmMetrology(text, lines) {
         }
     }
 
-    // 3. Forma su righe separate ("Valore certificato: 1000 mg/L" + "Incertezza: ± 5 mg/L")
     if (nominalValue === null) {
-        const valRe = new RegExp(`(?:valore\\s*certificato|concentrazione\\s*certificata|certified\\s*(?:value|concentration)|valore\\s*nominale|nominal\\s*(?:value|concentration))\\s*[:\\-–]?\\s*(\\d+(?:[.,]\\d+)?)\\s*${unitGroup}?`, 'i');
+        const valRe = new RegExp(`(?:valore\\s*certificato|concentrazione\\s*certificata|certified\\s*(?:value|concentration)|valore\\s*nominale|nominal\\s*(?:value|concentration))\\s*[:\\-–]?\\s*${numPat}\\s*${unitGroup}?`, 'i');
         for (const line of lines) {
             const m = line.match(valRe);
             if (m) {
@@ -611,12 +1419,11 @@ function extractCrmMetrology(text, lines) {
     }
 
     if (uncertainty === null) {
-        const uncRe = new RegExp(`(?:incertezza(?:\\s*estesa)?|expanded\\s*uncertainty|uncertainty)\\s*[:\\-–]?\\s*(?:±|\\+\\/-)?\\s*(\\d+(?:[.,]\\d+)?)\\s*${unitGroup}?`, 'i');
+        const uncRe = new RegExp(`(?:incertezza(?:\\s*estesa)?|expanded\\s*uncertainty|uncertainty)\\s*[:\\-–]?\\s*(?:±|\\+\\/-)?\\s*${numPat}\\s*${unitGroup}?`, 'i');
         for (const line of lines) {
             const m = line.match(uncRe);
             if (m) {
                 const rawUnc = parseLocaleFloat(m[1]);
-                // Se incertezza è in % mentre il valore nominale è in concentrazione (es. mg/L), converti in valore assoluto
                 if (rawUnc !== null && m[2] === '%' && unit !== '%' && nominalValue !== null) {
                     uncertainty = cleanPdfNumericValue((nominalValue * rawUnc) / 100);
                 } else {
@@ -627,19 +1434,12 @@ function extractCrmMetrology(text, lines) {
         }
     }
 
-    // 4. Fattore di copertura k
-    const kMatch = text.match(/(?:fattore\s*di\s*copertura|coverage\s*factor)?\s*\bk\s*=\s*(\d+(?:[.,]\d+)?)/i);
-    if (kMatch) {
-        const parsedK = parseLocaleFloat(kMatch[1]);
-        if (parsedK !== null && parsedK > 0 && parsedK <= 10) k = parsedK;
-    }
-
-    // 5. Matrice / Solvente
+    // 3. Matrice / Solvente
     matrix = extractLabeledValue(lines, [
         /(?:matrice|matrix|solvente|solvent|diluente|diluent|mezzo)\s*[:\-–]\s*([^\n|;]{2,80})/i
     ], 80);
 
-    return { nominalValue, uncertainty, unit, k, matrix };
+    return { nominalValue, uncertainty, unit, k, matrix, components };
 }
 
 function extractPipetteMetrology(text, lines) {
@@ -906,9 +1706,14 @@ function listRecognizedFieldsSummary(category, parsed) {
 
     const m = parsed.metrology || {};
     if (category === 'crm') {
-        if (m.nominalValue !== null && m.nominalValue !== undefined) found.push('Valore certificato');
-        if (m.uncertainty !== null && m.uncertainty !== undefined) found.push('Incertezza CRM');
-        if (m.matrix) found.push('Matrice');
+        const comps = typeof getNormalizedCrmComponents === 'function' ? getNormalizedCrmComponents(m) : [];
+        if (comps.length > 1) {
+            found.push(`${comps.length} componenti certificati`);
+        } else {
+            if (m.nominalValue !== null && m.nominalValue !== undefined) found.push('Valore certificato');
+            if (m.uncertainty !== null && m.uncertainty !== undefined) found.push('Incertezza CRM');
+        }
+        if (m.matrix) found.push('Matrice / Solvente');
     } else if (category === 'pipette') {
         if (Array.isArray(m.calibrationPoints) && m.calibrationPoints.length > 0) {
             found.push(`${m.calibrationPoints.length} punti di taratura`);
@@ -938,7 +1743,7 @@ function parseCalibrationCertificateText(extractedPdf, forcedCategory = null) {
 
     const detection = detectCertificateCategory(plainText, fileName);
     const category = forcedCategory || detection.category;
-    const common = extractCommonCertificateMetadata(plainText, lines, fileName);
+    const common = extractCommonCertificateMetadata(plainText, lines, fileName, category);
     const metrology = extractMetrologyForCategory(category, plainText, lines);
 
     const parsed = {
@@ -951,6 +1756,7 @@ function parseCalibrationCertificateText(extractedPdf, forcedCategory = null) {
         metrology,
         pageCount: extractedPdf.pageCount || 0,
         isLikelyScanned: Boolean(extractedPdf.isLikelyScanned),
+        usedPuaDecoder: Boolean(extractedPdf.usedPuaDecoder),
         rawText: extractedPdf.rawText || '',
         plainText,
         lines
