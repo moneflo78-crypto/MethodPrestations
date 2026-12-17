@@ -235,6 +235,7 @@ const formModal = {
                 buttonEl.type = 'button';
                 buttonEl.textContent = btn.text;
                 buttonEl.className = btn.class;
+                buttonEl.dataset.confirm = btn.isConfirm ? 'true' : 'false';
                 buttonEl.onclick = () => clickHandler(btn.isConfirm);
                 this.footer.appendChild(buttonEl);
             });

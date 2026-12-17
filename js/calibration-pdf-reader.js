@@ -746,6 +746,7 @@ async function extractTextFromPdfArrayBuffer(arrayBuffer) {
     const plainContent = allLines.join('\n');
     const alphaNumCount = (plainContent.match(/[A-Za-z0-9àèéìòùÀÈÉÌÒÙ]/g) || []).length;
     const isLikelyScanned = alphaNumCount < 30;
+    const fileHash = computeSha256Hex(arrayBuffer);
 
     return {
         pageCount,
@@ -754,8 +755,66 @@ async function extractTextFromPdfArrayBuffer(arrayBuffer) {
         lines: allLines,
         alphaNumCount,
         isLikelyScanned,
-        usedPuaDecoder
+        usedPuaDecoder,
+        fileHash
     };
+}
+
+// Implementazione SHA-256 pura in JavaScript: deterministica, istantanea e 100% compatibile
+// anche aprendo l'app offline tramite file:// (dove window.crypto.subtle non è disponibile).
+function computeSha256Hex(arrayBuffer) {
+    if (!arrayBuffer) return '';
+    const bytes = arrayBuffer instanceof Uint8Array ? arrayBuffer : new Uint8Array(arrayBuffer);
+    const K = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ];
+    let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+    let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+
+    const bitLen = bytes.length * 8;
+    const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
+    const padded = new Uint8Array(paddedLen);
+    padded.set(bytes);
+    padded[bytes.length] = 0x80;
+    const view = new DataView(padded.buffer);
+    view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+    view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+    const w = new Int32Array(64);
+    for (let offset = 0; offset < paddedLen; offset += 64) {
+        for (let i = 0; i < 16; i++) {
+            w[i] = view.getInt32(offset + i * 4, false);
+        }
+        for (let i = 16; i < 64; i++) {
+            const s0 = ((w[i - 15] >>> 7) | (w[i - 15] << 25)) ^ ((w[i - 15] >>> 18) | (w[i - 15] << 14)) ^ (w[i - 15] >>> 3);
+            const s1 = ((w[i - 2] >>> 17) | (w[i - 2] << 15)) ^ ((w[i - 2] >>> 19) | (w[i - 2] << 13)) ^ (w[i - 2] >>> 10);
+            w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+        }
+        let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+        for (let i = 0; i < 64; i++) {
+            const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+            const ch = (e & f) ^ (~e & g);
+            const temp1 = (h + S1 + ch + K[i] + w[i]) | 0;
+            const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+            const maj = (a & b) ^ (a & c) ^ (b & c);
+            const temp2 = (S0 + maj) | 0;
+            h = g; g = f; f = e; e = (d + temp1) | 0;
+            d = c; c = b; b = a; a = (temp1 + temp2) | 0;
+        }
+        h0 = (h0 + a) | 0; h1 = (h1 + b) | 0; h2 = (h2 + c) | 0; h3 = (h3 + d) | 0;
+        h4 = (h4 + e) | 0; h5 = (h5 + f) | 0; h6 = (h6 + g) | 0; h7 = (h7 + h) | 0;
+    }
+
+    return [h0, h1, h2, h3, h4, h5, h6, h7]
+        .map(v => (v >>> 0).toString(16).padStart(8, '0'))
+        .join('');
 }
 
 async function extractTextFromPdfFile(file) {
@@ -1753,6 +1812,7 @@ function parseCalibrationCertificateText(extractedPdf, forcedCategory = null) {
         instrumentType: category === 'instrument' ? detection.instrumentType : '',
         ...common,
         sourceFileName: fileName,
+        sourceFileHash: extractedPdf.fileHash || '',
         metrology,
         pageCount: extractedPdf.pageCount || 0,
         isLikelyScanned: Boolean(extractedPdf.isLikelyScanned),
@@ -1768,6 +1828,148 @@ function parseCalibrationCertificateText(extractedPdf, forcedCategory = null) {
 
 function normalizeMatchToken(str) {
     return String(str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function isPlaceholderCertNumber(certNum) {
+    const t = normalizeMatchToken(certNum);
+    return !t || t === 'dacompletare' || t === 'senzanumero' || t === 'nd' || t === 'na';
+}
+
+// Doppio controllo anti-duplicati per evitare di importare due volte lo stesso certificato:
+// 1. Impronta digitale esatta del file PDF (SHA-256) — funziona anche se il file viene rinominato.
+// 2. Chiave logica del certificato (N. Certificato + Lotto/Matricola/Codice/Emittente/Data, o Prodotto+Lotto+Scadenza per CRM).
+function findDuplicateAtlasCertificate(candidate, assets) {
+    if (!candidate || !Array.isArray(assets) || assets.length === 0) return null;
+
+    const candHash = String(candidate.sourceFileHash || '').trim().toLowerCase();
+    const candCertNorm = normalizeMatchToken(candidate.certificateNumber);
+    const candCertValid = !isPlaceholderCertNumber(candidate.certificateNumber);
+    const candSerialNorm = normalizeMatchToken(candidate.serialOrLot);
+    const candCodeNorm = normalizeMatchToken(candidate.code);
+    const candIssuerNorm = normalizeMatchToken(candidate.issuer);
+    const candIssueDate = String(candidate.issueDate || '').trim();
+    const candExpiryDate = String(candidate.expiryDate || '').trim();
+    const candFileNorm = String(candidate.sourceFileName || '').trim().toLowerCase();
+    const candCategory = candidate.category || '';
+
+    // 1. Controllo prioritario: impronta digitale identica del file PDF
+    if (candHash && candHash.length >= 16) {
+        for (const asset of assets) {
+            for (const cert of (asset.certificates || [])) {
+                const existingHash = String(cert.sourceFileHash || '').trim().toLowerCase();
+                if (existingHash && existingHash === candHash) {
+                    return {
+                        isDuplicate: true,
+                        matchType: 'file_hash',
+                        confidence: 'certa',
+                        asset,
+                        cert,
+                        reason: `Identico file PDF già importato nella scheda "${asset.code}" (cert. ${cert.certificateNumber || '-'}, emesso il ${cert.issueDate || '-'}).`
+                    };
+                }
+            }
+        }
+    }
+
+    // 2. Controllo logico sui metadati del certificato
+    for (const asset of assets) {
+        const assetCodeNorm = normalizeMatchToken(asset.code);
+        const assetSerialNorm = normalizeMatchToken(asset.serialOrLot);
+        const sameCategory = !candCategory || asset.category === candCategory;
+
+        for (const cert of (asset.certificates || [])) {
+            const certNumNorm = normalizeMatchToken(cert.certificateNumber);
+            const certIssuerNorm = normalizeMatchToken(cert.issuer);
+            const certIssue = String(cert.issueDate || '').trim();
+            const certExpiry = String(cert.expiryDate || '').trim();
+            const certFileNorm = String(cert.sourceFileName || '').trim().toLowerCase();
+
+            // 2a. Stesso Numero Certificato (reale, non placeholder) + almeno un elemento coerente (stessa scheda/lotto/data/emittente)
+            if (candCertValid && certNumNorm && candCertNorm === certNumNorm) {
+                const sameCodeOrSerial = (candCodeNorm && assetCodeNorm && candCodeNorm === assetCodeNorm)
+                    || (candSerialNorm && assetSerialNorm && candSerialNorm === assetSerialNorm);
+                const sameDate = Boolean(candIssueDate && certIssue && candIssueDate === certIssue);
+                const sameIssuer = Boolean(candIssuerNorm && certIssuerNorm && (candIssuerNorm === certIssuerNorm || candIssuerNorm.includes(certIssuerNorm) || certIssuerNorm.includes(candIssuerNorm)));
+                if (sameCodeOrSerial || sameDate || (sameCategory && sameIssuer)) {
+                    return {
+                        isDuplicate: true,
+                        matchType: 'cert_number',
+                        confidence: 'alta',
+                        asset,
+                        cert,
+                        reason: `Certificato n. "${cert.certificateNumber}" già presente nella scheda "${asset.code}" (emesso il ${cert.issueDate || '-'}).`
+                    };
+                }
+            }
+
+            // 2b. Per i CRM: stesso Codice Prodotto + stesso Lotto + stessa Scadenza (anche se il numero CoA fosse formattato diversamente)
+            if (sameCategory && asset.category === 'crm' && candCodeNorm && assetCodeNorm === candCodeNorm
+                && candSerialNorm && assetSerialNorm === candSerialNorm
+                && candExpiryDate && certExpiry && candExpiryDate === certExpiry) {
+                return {
+                    isDuplicate: true,
+                    matchType: 'crm_lot',
+                    confidence: 'alta',
+                    asset,
+                    cert,
+                    reason: `CRM "${asset.code}" con lotto "${asset.serialOrLot}" e scadenza ${cert.expiryDate} già presente in Atlante (cert. ${cert.certificateNumber || '-'}).`
+                };
+            }
+
+            // 2c. Stesso identico nome file PDF + stessa data emissione (copre eventuali certificati salvati prima dell'impronta SHA-256)
+            if (candFileNorm && certFileNorm && candFileNorm === certFileNorm && candIssueDate && certIssue && candIssueDate === certIssue) {
+                return {
+                    isDuplicate: true,
+                    matchType: 'filename_date',
+                    confidence: 'alta',
+                    asset,
+                    cert,
+                    reason: `File "${cert.sourceFileName}" con data emissione ${cert.issueDate} già presente nella scheda "${asset.code}".`
+                };
+            }
+        }
+    }
+
+    return null;
+}
+
+// Controlla se un file nella coda di importazione massiva è duplicato di un altro file precedente dello stesso blocco
+function findDuplicateInBatchQueue(candidate, previousItems) {
+    if (!candidate || !Array.isArray(previousItems) || previousItems.length === 0) return null;
+    const candHash = String(candidate.sourceFileHash || '').trim().toLowerCase();
+    const candCertNorm = normalizeMatchToken(candidate.certificateNumber);
+    const candCertValid = !isPlaceholderCertNumber(candidate.certificateNumber);
+    const candCodeNorm = normalizeMatchToken(candidate.code);
+    const candSerialNorm = normalizeMatchToken(candidate.serialOrLot);
+    const candIssue = String(candidate.issueDate || '').trim();
+
+    for (const prev of previousItems) {
+        if (!prev || prev.status === 'error') continue;
+        const pHash = String(prev.sourceFileHash || '').trim().toLowerCase();
+        if (candHash && pHash && candHash === pHash) {
+            return {
+                isDuplicate: true,
+                matchType: 'batch_file_hash',
+                otherFileName: prev.sourceFileName || prev.fileName || 'altro file',
+                reason: `Copia identica del file "${prev.sourceFileName || prev.fileName}" già presente in questo blocco.`
+            };
+        }
+        const pCertNorm = normalizeMatchToken(prev.certificateNumber);
+        if (candCertValid && pCertNorm && candCertNorm === pCertNorm) {
+            const pCodeNorm = normalizeMatchToken(prev.code);
+            const pSerialNorm = normalizeMatchToken(prev.serialOrLot);
+            const pIssue = String(prev.issueDate || '').trim();
+            if ((candCodeNorm && candCodeNorm === pCodeNorm) || (candSerialNorm && candSerialNorm === pSerialNorm) || (candIssue && candIssue === pIssue)) {
+                return {
+                    isDuplicate: true,
+                    matchType: 'batch_cert_number',
+                    otherFileName: prev.sourceFileName || prev.fileName || 'altro file',
+                    reason: `Stesso certificato ("${candidate.certificateNumber}") già presente nel file "${prev.sourceFileName || prev.fileName}" di questo blocco.`
+                };
+            }
+        }
+    }
+    return null;
 }
 
 function findMatchingAtlasAsset(parsed, assets) {

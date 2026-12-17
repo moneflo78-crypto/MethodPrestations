@@ -829,10 +829,120 @@ def run_checks() -> int:
                 comp_row_count = comp_xml.count("<row ")
                 assert comp_row_count >= 26, f"Foglio Componenti_CRM atteso >= 26 righe (intestazione + 25 analiti), trovate {comp_row_count}"
 
+            # 7r. Controllo anti-duplicati (SHA-256 anche se rinominato) + Importazione Massiva PDF (Passo 2)
+            with tempfile.TemporaryDirectory() as tmp_batch_dir:
+                b_dir = Path(tmp_batch_dir)
+                # File 1: Nuovo CRM (verrà importato nel batch)
+                batch_new_1 = b_dir / "CRM_Batch_Nuovo_1.pdf"
+                batch_new_1_bytes = make_pdf_bytes_via_browser([
+                    "CERTIFICATE OF ANALYSIS - CERTIFIED REFERENCE MATERIAL (ISO 17034)",
+                    "Certificate No.: COA-BATCH-001",
+                    "Manufacturer: CPAchem Ltd",
+                    "Product Code: CRM-BATCH-CD",
+                    "Product Name: Cadmium Standard 100 mg/L",
+                    "Lot No.: LOT-CD-901",
+                    f"Issue Date: {crm_pdf_issue}",
+                    f"Expiry Date: {crm_pdf_exp}",
+                    "Cadmium  100.0  +/-  0.5  mg/L  7440-43-9  RM-CD1",
+                    "Matrix: HNO3 2%",
+                ])
+                batch_new_1.write_bytes(batch_new_1_bytes)
+
+                # File 2: Copia IDENTICA del File 1 ma con nome diverso (deve essere bloccato come doppione nello stesso blocco!)
+                batch_dup_same_block = b_dir / "Copia_Rinominata_Cadmio.pdf"
+                batch_dup_same_block.write_bytes(batch_new_1_bytes)
+
+                # File 3: Nuova vetreria da importare in blocco
+                batch_new_2 = b_dir / "Matraccio_Batch_250.pdf"
+                batch_new_2.write_bytes(make_pdf_bytes_via_browser([
+                    "CERTIFICATO DI TARATURA VETRERIA VOLUMETRICA",
+                    "Certificato n.: CERT-GLASS-250-B",
+                    "Laboratorio di taratura: Centro LAT 099",
+                    f"Data emissione: {crm_pdf_issue}",
+                    f"Data scadenza: {crm_pdf_exp}",
+                    "Codice strumento: MAT-250-BATCH",
+                    "Descrizione: Matraccio tarato 250 mL Classe A (ISO 1042)",
+                    "Volume nominale: 250 mL",
+                    "Tolleranza: +/- 0.15 mL",
+                ]))
+
+                # File 4: Doppione logico di CRM-PB-1000 già salvato in Atlante al passo 7h
+                batch_dup_atlas = b_dir / "Copia_Piombo_Gia_Importato.pdf"
+                batch_dup_atlas.write_bytes(make_pdf_bytes_via_browser([
+                    "CERTIFICATE OF ANALYSIS - CERTIFIED REFERENCE MATERIAL (ISO 17034)",
+                    "Certificate No.: COA-PB-2026-07",
+                    "Manufacturer: CPAchem Ltd",
+                    "Product Code: CRM-PB-1000",
+                    "Product Name: Lead Standard 1000 mg/L",
+                    "Lot No.: LOT-PB-8812",
+                    f"Issue Date: {crm_pdf_issue}",
+                    f"Expiry Date: {crm_pdf_exp}",
+                    "Certified Concentration: 1000 +/- 5 mg/L (k = 2)",
+                ]))
+
+                # A) Verifica avviso anti-duplicati anche nell'importazione singola
+                page.set_input_files("#atlas-pdf-file-input", str(batch_dup_atlas))
+                page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=10000)
+                assert page.locator("#atlas-pdf-duplicate-banner").is_visible(), (
+                    "Banner anti-duplicati non visibile nell'importazione singola di un certificato già presente."
+                )
+                assert "Importa comunque (forza)" in page.locator("#form-modal-footer").inner_text(), (
+                    "Pulsante di avviso 'Importa comunque (forza)' mancante sul doppione singolo."
+                )
+                page.get_by_role("button", name="Annulla").click()
+                page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
+                # B) Importazione Massiva con tutti e 4 i file insieme (2 nuovi pronti + 2 doppioni saltati!)
+                page.set_input_files(
+                    "#atlas-pdf-batch-input",
+                    [str(batch_new_1), str(batch_dup_same_block), str(batch_new_2), str(batch_dup_atlas)],
+                )
+                page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=10000)
+                page.wait_for_function(
+                    "() => document.getElementById('atlas-batch-kpi-total')?.textContent === '4' && document.getElementById('atlas-batch-progress')?.classList.contains('hidden')",
+                    timeout=20000,
+                )
+                assert page.locator("#atlas-batch-kpi-ready").inner_text().strip() == "2", (
+                    f"Attesi 2 file pronti nel batch, trovati: {page.locator('#atlas-batch-kpi-ready').inner_text()}"
+                )
+                assert page.locator("#atlas-batch-kpi-dup").inner_text().strip() == "2", (
+                    f"Attesi 2 doppioni rilevati nel batch (1 in Atlante + 1 copia rinominata nel blocco), trovati: {page.locator('#atlas-batch-kpi-dup').inner_text()}"
+                )
+                confirm_btn_txt = page.locator("#form-modal-footer button[data-confirm='true']").inner_text()
+                assert "Importa Selezionati (2)" in confirm_btn_txt, (
+                    f"Contatore pulsante Importa Selezionati non corretto: {confirm_btn_txt}"
+                )
+
+                # Prova modifica inline di una riga nella sala d'attesa prima del salvataggio in blocco
+                page.locator(".btn-batch-edit-item").first.click()
+                page.locator("#atlas-batch-edit-view").wait_for(state="visible", timeout=5000)
+                page.fill("#atlas-cert-notes", "Verificato in sala d'attesa massiva")
+                page.click("#btn-atlas-batch-edit-apply")
+                page.locator("#atlas-batch-list-view").wait_for(state="visible", timeout=5000)
+
+                # Salva in blocco i 2 certificati pronti
+                page.locator("#form-modal-footer button[data-confirm='true']").click()
+                page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
+                atlas_txt_after_batch = page.locator("#atlas-assets-table").inner_text()
+                assert "CRM-BATCH-CD" in atlas_txt_after_batch and "MAT-250-BATCH" in atlas_txt_after_batch, (
+                    "Le nuove schede importate dal batch non compaiono nell'Atlante."
+                )
+
+                # C) Ricaricamento della copia rinominata del file appena salvato -> deve essere rilevata via SHA-256!
+                page.set_input_files("#atlas-pdf-file-input", str(batch_dup_same_block))
+                page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=10000)
+                dup_banner_txt = page.locator("#atlas-pdf-duplicate-banner").inner_text()
+                assert "Identico file PDF già importato" in dup_banner_txt, (
+                    f"Rilevazione impronta SHA-256 su file rinominato non scattata: {dup_banner_txt}"
+                )
+                page.get_by_role("button", name="Annulla").click()
+                page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
             print(
-                f"  OK - Atlante Tarature (Tappe 1–4 + CRM multi-componente) verificato offline "
+                f"  OK - Atlante Tarature (Tappe 1–4 + CRM multi-componente + Importazione Massiva e Anti-duplicati) verificato offline "
                 f"(importazione, storico, semafori, filtri, export {atlas_dl.suggested_filename} [4 fogli incl. Componenti_CRM], "
-                f"lettura PDF 25 analiti, sync Librerie, Conferma Metrologica ILAC-G8 3 colori, ISO 8655-2 e {conf_pdf_dl.suggested_filename})."
+                f"lettura PDF 25 analiti, batch multi-PDF con SHA-256 anti-duplicati, sync Librerie, Conferma Metrologica ILAC-G8 3 colori e {conf_pdf_dl.suggested_filename})."
             )
 
             # 8. Verifica assenza errori JavaScript e richieste esterne

@@ -1435,6 +1435,7 @@ function buildAtlasCertificateFormHTML(asset, cert = null) {
                 <div>
                     <label for="atlas-cert-file" class="block text-sm font-medium text-gray-700">Nome File PDF di Riferimento (opz.)</label>
                     <input type="text" id="atlas-cert-file" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm" value="${escapeHtml(cert?.sourceFileName || '')}" placeholder="Es: Certificato_043CHR_2026.pdf">
+                    <input type="hidden" id="atlas-cert-file-hash" value="${escapeHtml(cert?.sourceFileHash || '')}">
                 </div>
                 <div>
                     <label for="atlas-cert-notes" class="block text-sm font-medium text-gray-700">Note Certificato</label>
@@ -1614,6 +1615,8 @@ function attachAtlasCertFormListeners(modalBody, asset = null) {
                 if (parsed.issueDate) modalBody.querySelector('#atlas-cert-issue').value = parsed.issueDate;
                 if (parsed.expiryDate) modalBody.querySelector('#atlas-cert-expiry').value = parsed.expiryDate;
                 modalBody.querySelector('#atlas-cert-file').value = parsed.sourceFileName || file.name;
+                const hashInput = modalBody.querySelector('#atlas-cert-file-hash');
+                if (hashInput) hashInput.value = parsed.sourceFileHash || '';
                 if (parsed.notes && !modalBody.querySelector('#atlas-cert-notes').value.trim()) {
                     modalBody.querySelector('#atlas-cert-notes').value = parsed.notes;
                 }
@@ -1621,8 +1624,14 @@ function attachAtlasCertFormListeners(modalBody, asset = null) {
                     metroWrapper.innerHTML = buildMetrologyFieldsHTML(asset.category, parsed.metrology);
                     bindAtlasPipettePointsListeners(metroWrapper);
                 }
+                const dupInfo = typeof findDuplicateAtlasCertificate === 'function'
+                    ? findDuplicateAtlasCertificate(parsed, ensureCalibrationAtlas().assets)
+                    : null;
                 if (feedbackBox) {
-                    feedbackBox.innerHTML = buildPdfSummaryBannerHTML(parsed);
+                    const dupBanner = dupInfo
+                        ? `<div class="atlas-dup-banner mb-2"><strong>Attenzione — Certificato già presente nell'Atlante:</strong> ${escapeHtml(dupInfo.reason)}</div>`
+                        : '';
+                    feedbackBox.innerHTML = dupBanner + buildPdfSummaryBannerHTML(parsed);
                     feedbackBox.classList.remove('hidden');
                 }
                 if (rawDetails && rawPre) {
@@ -1810,6 +1819,7 @@ async function openAtlasCertificateModal(assetId, certId = null) {
             const expiryDate = modalBody.querySelector('#atlas-cert-expiry').value.trim();
             const statusOverride = modalBody.querySelector('#atlas-cert-override').value || null;
             const sourceFileName = modalBody.querySelector('#atlas-cert-file').value.trim();
+            const sourceFileHash = (modalBody.querySelector('#atlas-cert-file-hash')?.value || '').trim();
             const notes = modalBody.querySelector('#atlas-cert-notes').value.trim();
 
             if (!certificateNumber) {
@@ -1838,6 +1848,7 @@ async function openAtlasCertificateModal(assetId, certId = null) {
                 expiryDate,
                 statusOverride,
                 sourceFileName,
+                sourceFileHash,
                 notes,
                 metrology: metroResult.metrology
             };
@@ -2214,9 +2225,12 @@ function actionExportAtlasExcel() {
 // IMPORTAZIONE GUIDATA DA CERTIFICATO PDF OFFLINE (Tappa 2: Anteprima Modificabile)
 // =================================================================================
 
-function buildAtlasPdfReviewHTML(parsed, assets, matchInfo) {
+function buildAtlasPdfReviewHTML(parsed, assets, matchInfo, duplicateInfo = null) {
     const hasAssets = Array.isArray(assets) && assets.length > 0;
-    const defaultMode = matchInfo ? 'existing' : 'new';
+    const defaultMode = (parsed._preferredMode === 'existing' || parsed._preferredMode === 'new')
+        ? parsed._preferredMode
+        : (matchInfo ? 'existing' : 'new');
+    const selectedExistingId = parsed._preferredTargetAssetId || matchInfo?.asset?.id || '';
     const initialCategory = (defaultMode === 'existing' && matchInfo?.asset?.category)
         ? matchInfo.asset.category
         : (parsed.category || 'instrument');
@@ -2232,7 +2246,7 @@ function buildAtlasPdfReviewHTML(parsed, assets, matchInfo) {
     const existingOptions = hasAssets
         ? assets.map(a => {
             const cLabel = ATLAS_CATEGORIES[a.category]?.shortLabel || a.category;
-            const selected = matchInfo && matchInfo.asset.id === a.id ? 'selected' : '';
+            const selected = selectedExistingId && a.id === selectedExistingId ? 'selected' : '';
             return `<option value="${escapeHtml(a.id)}" ${selected}>[${escapeHtml(cLabel)}] ${escapeHtml(a.code)} — ${escapeHtml(a.name)}</option>`;
         }).join('')
         : '<option value="">Nessuna scheda ancora presente nell\'Atlante</option>';
@@ -2241,8 +2255,19 @@ function buildAtlasPdfReviewHTML(parsed, assets, matchInfo) {
         ? ''
         : `Categoria rilevata: ${ATLAS_CATEGORIES[parsed.detectedCategory]?.shortLabel || parsed.detectedCategory} (affidabilità ${parsed.detectionConfidence}). Controlla e correggi prima di salvare.`;
 
+    const duplicateBannerHTML = duplicateInfo
+        ? `
+            <div id="atlas-pdf-duplicate-banner" class="atlas-dup-banner">
+                <strong>Attenzione — Certificato già presente nell'Atlante (possibile doppione):</strong>
+                <div>${escapeHtml(duplicateInfo.reason)}</div>
+                <div class="text-xs mt-1">Se non vuoi creare un doppione, clicca su <strong>Annulla</strong>. Puoi comunque forzare il salvataggio solo se sei sicuro che si tratti di un documento distinto.</div>
+            </div>
+        `
+        : '';
+
     return `
         <div class="space-y-4">
+            ${duplicateBannerHTML}
             <div id="atlas-pdf-review-banner">
                 ${buildPdfSummaryBannerHTML(parsed, confHint)}
             </div>
@@ -2362,14 +2387,14 @@ function buildAtlasPdfReviewHTML(parsed, assets, matchInfo) {
     `;
 }
 
-async function openAtlasPdfReviewModal(parsed, matchInfo) {
+async function openAtlasPdfReviewModal(parsed, matchInfo, duplicateInfo = null) {
     const atlas = ensureCalibrationAtlas();
     let activeCategory = (matchInfo?.asset?.category) ? matchInfo.asset.category : (parsed.category || 'instrument');
     let validatedPayload = null;
 
     const confirmed = await formModal.show({
         title: `Anteprima Certificato PDF — ${parsed.sourceFileName || 'Documento'}`,
-        bodyHTML: buildAtlasPdfReviewHTML(parsed, atlas.assets, matchInfo),
+        bodyHTML: buildAtlasPdfReviewHTML(parsed, atlas.assets, matchInfo, duplicateInfo),
         wide: true,
         onOpen: (modalBody) => {
             bindAtlasPipettePointsListeners(modalBody);
@@ -2504,6 +2529,7 @@ async function openAtlasPdfReviewModal(parsed, matchInfo) {
                     expiryDate,
                     statusOverride,
                     sourceFileName,
+                    sourceFileHash: parsed.sourceFileHash || '',
                     notes,
                     metrology: metroResult.metrology
                 }
@@ -2512,7 +2538,11 @@ async function openAtlasPdfReviewModal(parsed, matchInfo) {
         },
         buttons: [
             { text: 'Annulla', isConfirm: false, class: secondaryBtnClass },
-            { text: 'Salva nell\'Atlante', isConfirm: true, class: primaryBtnClass }
+            {
+                text: duplicateInfo ? 'Importa comunque (forza)' : 'Salva nell\'Atlante',
+                isConfirm: true,
+                class: duplicateInfo ? primaryBtnClass.replace('bg-blue-600', 'bg-red-600').replace('hover:bg-blue-700', 'hover:bg-red-700') : primaryBtnClass
+            }
         ]
     });
 
@@ -2591,11 +2621,14 @@ async function actionImportAtlasFromPdfFile(file) {
         const matchInfo = typeof findMatchingAtlasAsset === 'function'
             ? findMatchingAtlasAsset(parsed, atlas.assets)
             : null;
+        const duplicateInfo = typeof findDuplicateAtlasCertificate === 'function'
+            ? findDuplicateAtlasCertificate(parsed, atlas.assets)
+            : null;
         if (importBtn) {
             importBtn.disabled = false;
             importBtn.textContent = prevLabel;
         }
-        await openAtlasPdfReviewModal(parsed, matchInfo);
+        await openAtlasPdfReviewModal(parsed, matchInfo, duplicateInfo);
     } catch (err) {
         console.error('Errore lettura certificato PDF:', err);
         showToast(`Impossibile leggere il PDF "${file.name}": ${err.message || 'file non valido o protetto da password.'}`, 'error');
@@ -2605,6 +2638,705 @@ async function actionImportAtlasFromPdfFile(file) {
             importBtn.textContent = prevLabel;
         }
     }
+}
+
+// =================================================================================
+// IMPORTAZIONE MASSIVA DI PIÙ CERTIFICATI PDF CON ANTI-DUPLICATI (Passo 2)
+// =================================================================================
+
+let activeBatchModalAddFilesCallback = null;
+
+function evaluateAtlasBatchItem(item, assets, previousItems) {
+    if (item.parseError) {
+        item.status = 'error';
+        item.statusReason = item.parseError;
+        item.duplicateInfo = null;
+        item.selected = false;
+        return item;
+    }
+
+    const p = item.parsed;
+    const dupAtlas = typeof findDuplicateAtlasCertificate === 'function'
+        ? findDuplicateAtlasCertificate(p, assets)
+        : null;
+    const dupBatch = !dupAtlas && typeof findDuplicateInBatchQueue === 'function'
+        ? findDuplicateInBatchQueue(p, previousItems)
+        : null;
+
+    item.duplicateInfo = dupAtlas || dupBatch || null;
+
+    if (!item.userEditedMode) {
+        const matchInfo = typeof findMatchingAtlasAsset === 'function'
+            ? findMatchingAtlasAsset(p, assets)
+            : null;
+        item.matchInfo = matchInfo;
+        item.mode = matchInfo ? 'existing' : 'new';
+        item.targetAssetId = matchInfo ? matchInfo.asset.id : '';
+    } else if (item.mode === 'existing') {
+        const targetExists = assets.some(a => a.id === item.targetAssetId);
+        if (!targetExists) {
+            item.mode = 'new';
+            item.targetAssetId = '';
+        }
+    }
+
+    const missing = [];
+    if (!p.certificateNumber) missing.push('N. Certificato');
+    if (!p.issueDate) missing.push('Data emissione');
+    if (item.mode === 'new') {
+        if (!p.code) missing.push('Codice');
+        if (!p.name) missing.push('Descrizione');
+    } else if (!item.targetAssetId) {
+        missing.push('Scheda destinazione');
+    }
+
+    if (item.duplicateInfo) {
+        item.status = 'duplicate';
+        item.statusReason = item.duplicateInfo.reason;
+        if (!item.userToggledSelection) item.selected = false;
+    } else if (missing.length > 0 || (p.isLikelyScanned && !item.userEdited)) {
+        item.status = 'warning';
+        item.statusReason = p.isLikelyScanned && !item.userEdited
+            ? 'PDF scansionato senza testo: clicca Modifica per compilare i campi.'
+            : `Campi obbligatori mancanti: ${missing.join(', ')}.`;
+        if (!item.userToggledSelection) item.selected = false;
+    } else if (item.mode === 'existing') {
+        const target = assets.find(a => a.id === item.targetAssetId);
+        item.status = 'existing';
+        item.statusReason = target
+            ? `Aggiorna scheda esistente "${target.code}" (${target.name}).`
+            : 'Aggiunge certificato a scheda esistente.';
+        if (!item.userToggledSelection) item.selected = true;
+    } else {
+        item.status = 'new';
+        item.statusReason = 'Crea nuova scheda + certificato.';
+        if (!item.userToggledSelection) item.selected = true;
+    }
+
+    return item;
+}
+
+function reevaluateAtlasBatchQueue(items, assets) {
+    for (let i = 0; i < items.length; i++) {
+        const prevSlice = items.slice(0, i).map(it => (it.parsed ? { ...it.parsed, status: it.status } : { status: it.status }));
+        evaluateAtlasBatchItem(items[i], assets, prevSlice);
+    }
+}
+
+function summarizeBatchItemDetails(item) {
+    if (item.parseError) return `<span class="text-red-700">${escapeHtml(item.parseError)}</span>`;
+    const p = item.parsed;
+    const parts = [];
+    if (p.category === 'crm' && typeof getNormalizedCrmComponents === 'function') {
+        const comps = getNormalizedCrmComponents(p.metrology);
+        if (comps.length > 0) parts.push(`<strong>${comps.length} ${comps.length === 1 ? 'componente' : 'componenti'}</strong>`);
+    } else if (p.category === 'pipette' && Array.isArray(p.metrology?.calibrationPoints) && p.metrology.calibrationPoints.length > 0) {
+        parts.push(`${p.metrology.calibrationPoints.length} punti taratura`);
+    }
+    if (p.usedPuaDecoder) parts.push('<span class="text-amber-800">Font PUA decodificato</span>');
+    if (p.expiryDate) parts.push(`Scad. ${formatItalianDate(p.expiryDate)}`);
+    return parts.join(' &middot; ') || '-';
+}
+
+async function openAtlasBatchPdfImportModal(initialFiles = []) {
+    if (typeof readAndParseCertificatePdf !== 'function') {
+        showToast('Modulo lettore certificati PDF non caricato.', 'error');
+        return;
+    }
+    const atlas = ensureCalibrationAtlas();
+    const batchItems = [];
+    let isReading = false;
+    let editingItemId = null;
+
+    const modalBodyHTML = `
+        <div id="atlas-batch-list-view" class="space-y-4">
+            <div id="atlas-batch-dropzone" class="atlas-batch-dropzone flex flex-wrap justify-between items-center gap-3">
+                <div>
+                    <div class="text-sm font-semibold text-indigo-900">Trascina qui più certificati PDF oppure selezionali dal computer</div>
+                    <div class="text-xs text-indigo-800">Lettura 100% offline con controllo automatico anti-duplicati (impronta digitale SHA-256 + N. certificato / lotto) e tabelle CRM multi-componente.</div>
+                </div>
+                <div>
+                    <button type="button" id="btn-atlas-batch-add-files" class="text-xs atlas-btn-batch py-2 px-3 rounded-md shadow">+ Aggiungi file PDF</button>
+                </div>
+            </div>
+
+            <div id="atlas-batch-progress" class="hidden p-2 bg-blue-50 border border-blue-200 rounded text-xs font-medium text-blue-900"></div>
+
+            <div id="atlas-batch-kpi-bar" class="grid grid-cols-2 md:grid-cols-4 gap-3 text-center">
+                <div class="p-2 bg-gray-50 border border-gray-200 rounded">
+                    <div class="text-xs text-gray-500">File caricati</div>
+                    <div id="atlas-batch-kpi-total" class="text-lg font-bold text-gray-800">0</div>
+                </div>
+                <div class="p-2 bg-green-50 border border-green-200 rounded">
+                    <div class="text-xs text-green-700">Pronti da importare</div>
+                    <div id="atlas-batch-kpi-ready" class="text-lg font-bold text-green-800">0</div>
+                </div>
+                <div class="p-2 bg-gray-100 border border-gray-300 rounded">
+                    <div class="text-xs text-gray-600">Già importati (Doppioni)</div>
+                    <div id="atlas-batch-kpi-dup" class="text-lg font-bold text-gray-700">0</div>
+                </div>
+                <div class="p-2 bg-yellow-50 border border-yellow-200 rounded">
+                    <div class="text-xs text-yellow-800">Da controllare / Errori</div>
+                    <div id="atlas-batch-kpi-warn" class="text-lg font-bold text-yellow-800">0</div>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap justify-between items-center gap-2">
+                <div class="text-xs text-gray-600">I file già presenti in Atlante vengono riconosciuti e <strong>deselezionati automaticamente</strong> per evitare doppioni.</div>
+                <div class="flex items-center gap-2">
+                    <button type="button" id="btn-atlas-batch-select-ready" class="text-xs bg-indigo-100 text-indigo-800 font-semibold py-1 px-2 rounded hover:bg-indigo-200">Seleziona tutti i pronti</button>
+                    <button type="button" id="btn-atlas-batch-select-none" class="text-xs bg-gray-200 text-gray-700 font-semibold py-1 px-2 rounded hover:bg-gray-300">Deseleziona tutti</button>
+                </div>
+            </div>
+
+            <div class="atlas-batch-scroll bg-white">
+                <table class="atlas-batch-table">
+                    <thead>
+                        <tr>
+                            <th style="width:32px;text-align:center;">Imp.</th>
+                            <th style="width:128px;">Stato</th>
+                            <th>File PDF &amp; Motivazione</th>
+                            <th>Categoria &amp; Scheda</th>
+                            <th>Produttore / N. Certificato</th>
+                            <th>Dettagli</th>
+                            <th style="width:88px;text-align:right;">Azioni</th>
+                        </tr>
+                    </thead>
+                    <tbody id="atlas-batch-table-body">
+                        <tr><td colspan="7" class="text-center text-gray-500 italic py-6">Nessun file ancora caricato. Clicca "+ Aggiungi file PDF" o trascina i tuoi certificati nell'area qui sopra.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div id="atlas-batch-edit-view" class="hidden space-y-3">
+            <div class="flex flex-wrap justify-between items-center gap-2 p-2 bg-indigo-50 border border-indigo-200 rounded-md">
+                <div id="atlas-batch-edit-title" class="text-sm font-semibold text-indigo-900">Modifica riga certificato</div>
+                <div class="flex items-center gap-2">
+                    <button type="button" id="btn-atlas-batch-edit-cancel" class="text-xs bg-gray-200 text-gray-800 font-semibold py-1 px-3 rounded hover:bg-gray-300">Annulla</button>
+                    <button type="button" id="btn-atlas-batch-edit-apply" class="text-xs bg-blue-600 text-white font-semibold py-1 px-3 rounded hover:bg-blue-700">Applica modifiche e torna alla lista</button>
+                </div>
+            </div>
+            <div id="atlas-batch-edit-container"></div>
+        </div>
+    `;
+
+    let confirmed = false;
+
+    const modalPromise = formModal.show({
+        title: 'Importazione Massiva Certificati PDF (Sala d\'attesa)',
+        bodyHTML: modalBodyHTML,
+        wide: true,
+        onOpen: (modalBody) => {
+            const listView = modalBody.querySelector('#atlas-batch-list-view');
+            const editView = modalBody.querySelector('#atlas-batch-edit-view');
+            const editTitle = modalBody.querySelector('#atlas-batch-edit-title');
+            const editContainer = modalBody.querySelector('#atlas-batch-edit-container');
+            const dropzone = modalBody.querySelector('#atlas-batch-dropzone');
+            const addFilesBtn = modalBody.querySelector('#btn-atlas-batch-add-files');
+            const progressBox = modalBody.querySelector('#atlas-batch-progress');
+            const tbody = modalBody.querySelector('#atlas-batch-table-body');
+            const kpiTotal = modalBody.querySelector('#atlas-batch-kpi-total');
+            const kpiReady = modalBody.querySelector('#atlas-batch-kpi-ready');
+            const kpiDup = modalBody.querySelector('#atlas-batch-kpi-dup');
+            const kpiWarn = modalBody.querySelector('#atlas-batch-kpi-warn');
+            const selectReadyBtn = modalBody.querySelector('#btn-atlas-batch-select-ready');
+            const selectNoneBtn = modalBody.querySelector('#btn-atlas-batch-select-none');
+            const editCancelBtn = modalBody.querySelector('#btn-atlas-batch-edit-cancel');
+            const editApplyBtn = modalBody.querySelector('#btn-atlas-batch-edit-apply');
+            const footerConfirmBtn = document.querySelector('#form-modal-footer button[data-confirm="true"]');
+
+            const updateConfirmButtonLabel = () => {
+                const selectedCount = batchItems.filter(it => it.selected && it.status !== 'error').length;
+                if (footerConfirmBtn) {
+                    footerConfirmBtn.textContent = selectedCount > 0
+                        ? `Importa Selezionati (${selectedCount})`
+                        : 'Importa Selezionati';
+                    footerConfirmBtn.disabled = isReading || Boolean(editingItemId) || selectedCount === 0;
+                }
+            };
+
+            const renderBatchTable = () => {
+                reevaluateAtlasBatchQueue(batchItems, atlas.assets);
+                const readyCount = batchItems.filter(it => it.status === 'new' || it.status === 'existing').length;
+                const dupCount = batchItems.filter(it => it.status === 'duplicate').length;
+                const warnCount = batchItems.filter(it => it.status === 'warning' || it.status === 'error').length;
+
+                if (kpiTotal) kpiTotal.textContent = String(batchItems.length);
+                if (kpiReady) kpiReady.textContent = String(readyCount);
+                if (kpiDup) kpiDup.textContent = String(dupCount);
+                if (kpiWarn) kpiWarn.textContent = String(warnCount);
+
+                if (batchItems.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="7" class="text-center text-gray-500 italic py-6">Nessun file ancora caricato. Clicca "+ Aggiungi file PDF" o trascina i tuoi certificati nell\'area qui sopra.</td></tr>';
+                    updateConfirmButtonLabel();
+                    return;
+                }
+
+                const statusMeta = {
+                    new: { cls: 'atlas-batch-pill-new', label: 'Nuova scheda', rowCls: '' },
+                    existing: { cls: 'atlas-batch-pill-existing', label: 'Aggiorna scheda', rowCls: '' },
+                    duplicate: { cls: 'atlas-batch-pill-duplicate', label: 'Già importato', rowCls: 'atlas-batch-row-duplicate' },
+                    warning: { cls: 'atlas-batch-pill-warning', label: 'Da controllare', rowCls: 'atlas-batch-row-warning' },
+                    error: { cls: 'atlas-batch-pill-error', label: 'Errore lettura', rowCls: 'atlas-batch-row-warning' }
+                };
+
+                tbody.innerHTML = batchItems.map(item => {
+                    const sm = statusMeta[item.status] || statusMeta.warning;
+                    const p = item.parsed;
+                    const catLabel = p ? (ATLAS_CATEGORIES[p.category]?.shortLabel || p.category) : '-';
+                    const canSelect = item.status !== 'error';
+                    const targetAsset = (item.mode === 'existing' && item.targetAssetId)
+                        ? atlas.assets.find(a => a.id === item.targetAssetId)
+                        : null;
+                    const assetSummary = p
+                        ? (targetAsset
+                            ? `<div class="font-semibold text-blue-800">${escapeHtml(targetAsset.code)}</div><div class="text-xs text-gray-600">${escapeHtml(targetAsset.name)}</div>`
+                            : `<div class="font-semibold text-gray-800">${escapeHtml(p.code || '(Senza codice)')}</div><div class="text-xs text-gray-600">${escapeHtml(p.name || '(Senza nome)')}</div>`)
+                        : '-';
+                    const certSummary = p
+                        ? `<div class="font-medium text-gray-800">${escapeHtml(p.issuer || '(Emittente n.d.)')}</div><div class="font-mono text-xs text-gray-600">${escapeHtml(p.certificateNumber || '(N. cert. mancante)')}</div>`
+                        : '-';
+
+                    return `
+                        <tr class="${sm.rowCls}" data-batch-id="${escapeHtml(item.id)}">
+                            <td style="text-align:center;">
+                                <input type="checkbox" class="atlas-batch-select-cb" data-batch-id="${escapeHtml(item.id)}" ${item.selected ? 'checked' : ''} ${canSelect ? '' : 'disabled'}>
+                            </td>
+                            <td><span class="atlas-batch-pill ${sm.cls}">${escapeHtml(sm.label)}</span></td>
+                            <td>
+                                <div class="font-mono text-xs font-semibold text-gray-800">${escapeHtml(item.fileName)}</div>
+                                <div class="text-xs text-gray-600 mt-0.5">${escapeHtml(item.statusReason || '')}</div>
+                            </td>
+                            <td>
+                                <div class="text-xs font-semibold text-indigo-800">${escapeHtml(catLabel)}</div>
+                                ${assetSummary}
+                            </td>
+                            <td>${certSummary}</td>
+                            <td class="text-xs text-gray-700">${summarizeBatchItemDetails(item)}</td>
+                            <td style="text-align:right;white-space:nowrap;">
+                                ${p ? `<button type="button" class="btn-batch-edit-item text-xs bg-yellow-100 text-yellow-800 font-semibold py-1 px-2 rounded hover:bg-yellow-200 mr-1" data-batch-id="${escapeHtml(item.id)}">Modifica</button>` : ''}
+                                <button type="button" class="btn-batch-remove-item text-xs text-red-600 hover:text-red-800 font-bold px-1" data-batch-id="${escapeHtml(item.id)}" title="Rimuovi dalla lista">&times;</button>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+
+                updateConfirmButtonLabel();
+            };
+
+            let activeEditCategory = 'instrument';
+
+            const openInlineEditForItem = (itemId) => {
+                const item = batchItems.find(it => it.id === itemId);
+                if (!item || !item.parsed) return;
+                editingItemId = itemId;
+                const pCopy = deepCopy(item.parsed);
+                pCopy._preferredMode = item.mode;
+                pCopy._preferredTargetAssetId = item.targetAssetId;
+                activeEditCategory = (item.mode === 'existing' && item.targetAssetId)
+                    ? (atlas.assets.find(a => a.id === item.targetAssetId)?.category || pCopy.category || 'instrument')
+                    : (pCopy.category || 'instrument');
+
+                if (editTitle) editTitle.textContent = `Controllo / Modifica — ${item.fileName}`;
+                editContainer.innerHTML = buildAtlasPdfReviewHTML(pCopy, atlas.assets, item.matchInfo, item.duplicateInfo);
+                bindAtlasPipettePointsListeners(editContainer);
+
+                const modeRadios = editContainer.querySelectorAll('input[name="atlas-pdf-mode"]');
+                const existingSec = editContainer.querySelector('#atlas-pdf-existing-section');
+                const newSec = editContainer.querySelector('#atlas-pdf-new-section');
+                const targetSelect = editContainer.querySelector('#atlas-pdf-target-asset');
+                const catSelect = editContainer.querySelector('#atlas-pdf-category');
+                const instWrap = editContainer.querySelector('#atlas-pdf-inst-type-wrap');
+                const codeLabel = editContainer.querySelector('#atlas-pdf-label-code');
+                const serialLabel = editContainer.querySelector('#atlas-pdf-label-serial');
+                const metroWrapper = editContainer.querySelector('#atlas-pdf-metrology-wrapper');
+
+                const refreshMetro = (newCat) => {
+                    if (!newCat || newCat === activeEditCategory) return;
+                    activeEditCategory = newCat;
+                    if (metroWrapper && typeof extractMetrologyForCategory === 'function') {
+                        const freshMetro = extractMetrologyForCategory(newCat, item.parsed.plainText || '', item.parsed.lines || []);
+                        metroWrapper.innerHTML = buildMetrologyFieldsHTML(newCat, freshMetro);
+                        bindAtlasPipettePointsListeners(metroWrapper);
+                    }
+                };
+
+                const syncEditMode = () => {
+                    const mode = editContainer.querySelector('input[name="atlas-pdf-mode"]:checked')?.value || 'new';
+                    if (existingSec) existingSec.classList.toggle('hidden', mode !== 'existing');
+                    if (newSec) newSec.classList.toggle('hidden', mode !== 'new');
+                    if (mode === 'existing' && targetSelect) {
+                        const ta = atlas.assets.find(a => a.id === targetSelect.value);
+                        if (ta) refreshMetro(ta.category);
+                    } else if (mode === 'new' && catSelect) {
+                        refreshMetro(catSelect.value);
+                    }
+                };
+
+                modeRadios.forEach(r => r.addEventListener('change', syncEditMode));
+                if (targetSelect) {
+                    targetSelect.addEventListener('change', () => {
+                        const ta = atlas.assets.find(a => a.id === targetSelect.value);
+                        if (ta) refreshMetro(ta.category);
+                    });
+                }
+                if (catSelect) {
+                    catSelect.addEventListener('change', () => {
+                        const cat = catSelect.value;
+                        const cfg = ATLAS_CATEGORIES[cat] || ATLAS_CATEGORIES.instrument;
+                        if (codeLabel) codeLabel.textContent = `${cfg.codeLabel} *`;
+                        if (serialLabel) serialLabel.textContent = cfg.serialLabel;
+                        if (instWrap) instWrap.classList.toggle('hidden', cat !== 'instrument');
+                        refreshMetro(cat);
+                    });
+                }
+
+                listView.classList.add('hidden');
+                editView.classList.remove('hidden');
+                updateConfirmButtonLabel();
+            };
+
+            const closeInlineEdit = () => {
+                editingItemId = null;
+                editContainer.innerHTML = '';
+                editView.classList.add('hidden');
+                listView.classList.remove('hidden');
+                renderBatchTable();
+            };
+
+            if (editCancelBtn) {
+                editCancelBtn.addEventListener('click', closeInlineEdit);
+            }
+            if (editApplyBtn) {
+                editApplyBtn.addEventListener('click', () => {
+                    const item = batchItems.find(it => it.id === editingItemId);
+                    if (!item || !item.parsed) {
+                        closeInlineEdit();
+                        return;
+                    }
+                    const mode = editContainer.querySelector('input[name="atlas-pdf-mode"]:checked')?.value || 'new';
+                    const certificateNumber = editContainer.querySelector('#atlas-cert-number').value.trim();
+                    const issuer = editContainer.querySelector('#atlas-cert-issuer').value.trim();
+                    const issueDate = editContainer.querySelector('#atlas-cert-issue').value.trim();
+                    const expiryDate = editContainer.querySelector('#atlas-cert-expiry').value.trim();
+                    const statusOverride = editContainer.querySelector('#atlas-cert-override').value || null;
+                    const sourceFileName = editContainer.querySelector('#atlas-cert-file').value.trim();
+                    const notes = editContainer.querySelector('#atlas-cert-notes').value.trim();
+
+                    if (!certificateNumber || !issueDate) {
+                        showToast('Inserisci almeno Numero Certificato e Data Emissione.', 'warning');
+                        return;
+                    }
+                    if (expiryDate && expiryDate < issueDate) {
+                        showToast('La Data di Scadenza non può essere precedente alla Data di Emissione.', 'warning');
+                        return;
+                    }
+
+                    let categoryForMetro = activeEditCategory;
+                    let targetAssetId = '';
+                    if (mode === 'existing') {
+                        targetAssetId = editContainer.querySelector('#atlas-pdf-target-asset')?.value || '';
+                        const ta = atlas.assets.find(a => a.id === targetAssetId);
+                        if (!ta) {
+                            showToast('Seleziona una scheda di destinazione valida.', 'warning');
+                            return;
+                        }
+                        categoryForMetro = ta.category;
+                    } else {
+                        const category = editContainer.querySelector('#atlas-pdf-category').value;
+                        const code = editContainer.querySelector('#atlas-pdf-code').value.trim();
+                        const name = editContainer.querySelector('#atlas-pdf-name').value.trim();
+                        if (!code || !name) {
+                            showToast('Inserisci Codice e Descrizione/Nome per la nuova scheda.', 'warning');
+                            return;
+                        }
+                        categoryForMetro = category;
+                        item.parsed.category = category;
+                        item.parsed.code = code;
+                        item.parsed.name = name;
+                        item.parsed.manufacturer = editContainer.querySelector('#atlas-pdf-manufacturer').value.trim();
+                        item.parsed.model = editContainer.querySelector('#atlas-pdf-model').value.trim();
+                        item.parsed.serialOrLot = editContainer.querySelector('#atlas-pdf-serial').value.trim();
+                        item.parsed.instrumentType = editContainer.querySelector('#atlas-pdf-inst-type')?.value.trim() || '';
+                    }
+
+                    const metroResult = readMetrologyFromForm(categoryForMetro, editContainer);
+                    if (metroResult.error) {
+                        showToast(metroResult.error, 'warning');
+                        return;
+                    }
+
+                    item.mode = mode;
+                    item.targetAssetId = targetAssetId;
+                    item.userEditedMode = true;
+                    item.userEdited = true;
+                    item.userToggledSelection = false;
+                    item.parsed.certificateNumber = certificateNumber;
+                    item.parsed.issuer = issuer;
+                    item.parsed.issueDate = issueDate;
+                    item.parsed.expiryDate = expiryDate;
+                    item.parsed.statusOverride = statusOverride;
+                    item.parsed.sourceFileName = sourceFileName;
+                    item.parsed.notes = notes;
+                    item.parsed.metrology = metroResult.metrology;
+
+                    closeInlineEdit();
+                });
+            }
+
+            const addFilesToBatch = async (fileList) => {
+                const files = Array.from(fileList || []).filter(f => f && (/\.pdf$/i.test(f.name) || f.type === 'application/pdf'));
+                if (files.length === 0) {
+                    showToast('Seleziona almeno un file PDF valido.', 'warning');
+                    return;
+                }
+                isReading = true;
+                updateConfirmButtonLabel();
+                if (progressBox) progressBox.classList.remove('hidden');
+
+                for (let i = 0; i < files.length; i++) {
+                    const file = files[i];
+                    if (progressBox) {
+                        progressBox.textContent = `Lettura offline ${i + 1} di ${files.length}: ${file.name}...`;
+                    }
+                    const item = {
+                        id: generateAtlasId('batch'),
+                        fileName: file.name,
+                        parsed: null,
+                        parseError: '',
+                        status: 'new',
+                        statusReason: '',
+                        mode: 'new',
+                        targetAssetId: '',
+                        matchInfo: null,
+                        duplicateInfo: null,
+                        selected: false,
+                        userEdited: false,
+                        userEditedMode: false,
+                        userToggledSelection: false
+                    };
+                    try {
+                        item.parsed = await readAndParseCertificatePdf(file);
+                    } catch (err) {
+                        item.parseError = err?.message || 'Impossibile leggere il file PDF (corrotto o protetto).';
+                    }
+                    batchItems.push(item);
+                    renderBatchTable();
+                }
+
+                isReading = false;
+                if (progressBox) progressBox.classList.add('hidden');
+                renderBatchTable();
+            };
+
+            activeBatchModalAddFilesCallback = addFilesToBatch;
+
+            if (addFilesBtn) {
+                addFilesBtn.addEventListener('click', () => {
+                    const batchInput = document.getElementById('atlas-pdf-batch-input');
+                    if (batchInput) {
+                        batchInput.value = '';
+                        batchInput.click();
+                    }
+                });
+            }
+
+            if (dropzone) {
+                dropzone.addEventListener('dragover', (e) => {
+                    e.preventDefault();
+                    dropzone.classList.add('drag-over');
+                });
+                dropzone.addEventListener('dragleave', () => {
+                    dropzone.classList.remove('drag-over');
+                });
+                dropzone.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    dropzone.classList.remove('drag-over');
+                    if (e.dataTransfer?.files?.length) {
+                        addFilesToBatch(e.dataTransfer.files);
+                    }
+                });
+            }
+
+            if (selectReadyBtn) {
+                selectReadyBtn.addEventListener('click', () => {
+                    batchItems.forEach(it => {
+                        if (it.status === 'new' || it.status === 'existing') {
+                            it.selected = true;
+                            it.userToggledSelection = true;
+                        }
+                    });
+                    renderBatchTable();
+                });
+            }
+            if (selectNoneBtn) {
+                selectNoneBtn.addEventListener('click', () => {
+                    batchItems.forEach(it => {
+                        it.selected = false;
+                        it.userToggledSelection = true;
+                    });
+                    renderBatchTable();
+                });
+            }
+
+            tbody.addEventListener('change', (e) => {
+                const cb = e.target.closest('.atlas-batch-select-cb');
+                if (!cb) return;
+                const item = batchItems.find(it => it.id === cb.dataset.batchId);
+                if (item) {
+                    item.selected = cb.checked;
+                    item.userToggledSelection = true;
+                    updateConfirmButtonLabel();
+                }
+            });
+
+            tbody.addEventListener('click', (e) => {
+                const editBtn = e.target.closest('.btn-batch-edit-item');
+                if (editBtn) {
+                    openInlineEditForItem(editBtn.dataset.batchId);
+                    return;
+                }
+                const remBtn = e.target.closest('.btn-batch-remove-item');
+                if (remBtn) {
+                    const idx = batchItems.findIndex(it => it.id === remBtn.dataset.batchId);
+                    if (idx !== -1) {
+                        batchItems.splice(idx, 1);
+                        renderBatchTable();
+                    }
+                }
+            });
+
+            updateConfirmButtonLabel();
+            if (Array.isArray(initialFiles) && initialFiles.length > 0) {
+                addFilesToBatch(initialFiles);
+            }
+        },
+        onConfirmValidate: () => {
+            if (isReading) {
+                showToast('Attendi il completamento della lettura dei PDF.', 'warning');
+                return false;
+            }
+            if (editingItemId) {
+                showToast('Applica o annulla prima la modifica della riga aperta.', 'warning');
+                return false;
+            }
+            const toImport = batchItems.filter(it => it.selected && it.parsed && it.status !== 'error');
+            if (toImport.length === 0) {
+                showToast('Nessun certificato selezionato da importare.', 'warning');
+                return false;
+            }
+            for (const it of toImport) {
+                const p = it.parsed;
+                if (!p.certificateNumber || !p.issueDate) {
+                    showToast(`Il file "${it.fileName}" non ha Numero Certificato o Data Emissione: clicca Modifica per completarlo o deselezionalo.`, 'warning');
+                    return false;
+                }
+                if (it.mode === 'new' && (!p.code || !p.name)) {
+                    showToast(`Il file "${it.fileName}" non ha Codice o Descrizione: clicca Modifica per completarlo.`, 'warning');
+                    return false;
+                }
+            }
+            return true;
+        },
+        buttons: [
+            { text: 'Annulla', isConfirm: false, class: secondaryBtnClass },
+            { text: 'Importa Selezionati', isConfirm: true, class: primaryBtnClass }
+        ]
+    });
+
+    confirmed = await modalPromise;
+    activeBatchModalAddFilesCallback = null;
+
+    if (!confirmed) return;
+
+    const selectedItems = batchItems.filter(it => it.selected && it.parsed && it.status !== 'error');
+    const skippedDuplicates = batchItems.filter(it => !it.selected && it.status === 'duplicate').length;
+    if (selectedItems.length === 0) return;
+
+    const nowIso = new Date().toISOString();
+    let createdAssetsCount = 0;
+    let updatedAssetsCount = 0;
+    let totalCertsAdded = 0;
+    let lastSavedAssetId = null;
+
+    for (const item of selectedItems) {
+        const p = item.parsed;
+        const certRecord = {
+            id: generateAtlasId('cert'),
+            certificateNumber: p.certificateNumber,
+            issuer: p.issuer || '',
+            issueDate: p.issueDate,
+            expiryDate: p.expiryDate || '',
+            statusOverride: p.statusOverride || null,
+            sourceFileName: p.sourceFileName || item.fileName,
+            sourceFileHash: p.sourceFileHash || '',
+            notes: p.notes || '',
+            metrology: deepCopy(p.metrology || {}),
+            acceptabilityCheck: {
+                status: 'da_verificare',
+                criterionNote: '',
+                checkedAt: null
+            },
+            createdAt: nowIso,
+            updatedAt: nowIso
+        };
+
+        let targetAsset = null;
+        if (item.mode === 'existing' && item.targetAssetId) {
+            targetAsset = atlas.assets.find(a => a.id === item.targetAssetId) || null;
+        }
+        // Se nel blocco stesso un file precedente ha già creato una scheda con lo stesso (categoria, codice), accoda allo storico
+        if (!targetAsset && p.code) {
+            targetAsset = atlas.assets.find(a =>
+                a.category === p.category &&
+                String(a.code || '').toLowerCase() === String(p.code).toLowerCase()
+            ) || null;
+        }
+
+        if (targetAsset) {
+            if (!Array.isArray(targetAsset.certificates)) targetAsset.certificates = [];
+            targetAsset.certificates.push(certRecord);
+            targetAsset.updatedAt = nowIso;
+            updatedAssetsCount++;
+            lastSavedAssetId = targetAsset.id;
+        } else {
+            const newAsset = {
+                id: generateAtlasId('asset'),
+                category: p.category || 'instrument',
+                code: p.code,
+                name: p.name,
+                manufacturer: p.manufacturer || '',
+                model: p.model || '',
+                serialOrLot: p.serialOrLot || '',
+                instrumentType: p.category === 'instrument' ? (p.instrumentType || '') : '',
+                linkedLibraryKey: null,
+                notes: `Creata da importazione massiva PDF (${certRecord.sourceFileName || 'documento'}).`,
+                certificates: [certRecord],
+                createdAt: nowIso,
+                updatedAt: nowIso
+            };
+            atlas.assets.push(newAsset);
+            createdAssetsCount++;
+            lastSavedAssetId = newAsset.id;
+        }
+        totalCertsAdded++;
+    }
+
+    if (lastSavedAssetId) {
+        appState.ui.atlasExpandedAssetId = lastSavedAssetId;
+    }
+    updateLibraryRevision();
+    render();
+
+    const summaryParts = [];
+    if (createdAssetsCount > 0) summaryParts.push(`${createdAssetsCount} ${createdAssetsCount === 1 ? 'nuova scheda' : 'nuove schede'}`);
+    if (updatedAssetsCount > 0) summaryParts.push(`${updatedAssetsCount} ${updatedAssetsCount === 1 ? 'scheda aggiornata' : 'schede aggiornate'}`);
+    if (skippedDuplicates > 0) summaryParts.push(`${skippedDuplicates} ${skippedDuplicates === 1 ? 'doppione saltato' : 'doppioni saltati'}`);
+    showToast(
+        `Importazione massiva completata: ${totalCertsAdded} ${totalCertsAdded === 1 ? 'certificato importato' : 'certificati importati'} (${summaryParts.join(', ')}).`,
+        'success'
+    );
 }
 
 // =================================================================================
@@ -2955,6 +3687,26 @@ function setupCalibrationAtlasEventListeners() {
                 await actionImportAtlasFromPdfFile(file);
             }
             pdfFileInput.value = '';
+        });
+    }
+
+    const importBatchBtn = document.getElementById('btn-atlas-import-batch');
+    const pdfBatchInput = document.getElementById('atlas-pdf-batch-input');
+    if (importBatchBtn) {
+        importBatchBtn.addEventListener('click', () => {
+            openAtlasBatchPdfImportModal([]);
+        });
+    }
+    if (pdfBatchInput) {
+        pdfBatchInput.addEventListener('change', async (e) => {
+            const files = Array.from(e.target.files || []);
+            pdfBatchInput.value = '';
+            if (files.length === 0) return;
+            if (typeof activeBatchModalAddFilesCallback === 'function') {
+                await activeBatchModalAddFilesCallback(files);
+            } else {
+                await openAtlasBatchPdfImportModal(files);
+            }
         });
     }
 
