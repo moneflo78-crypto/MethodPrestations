@@ -742,10 +742,97 @@ def run_checks() -> int:
                 f"Verifica ISO 8655-2:2022 pipette non coerente: {iso_pip_check}"
             )
 
+            # 7q. CRM multi-componente da PDF (25 analiti stile Agilent), 4° foglio Excel Componenti_CRM,
+            #     verifica accettabilità multi-componente e Verbale Conferma Metrologica PDF con allegato analiti
+            assert "Componenti_CRM" in atlas_sheets, (
+                f"Foglio 'Componenti_CRM' mancante nel Registro Excel dell'Atlante: {atlas_sheets}"
+            )
+            with tempfile.TemporaryDirectory() as tmp_multi_dir:
+                multi_pdf_path = Path(tmp_multi_dir) / "CRM_Multi_25_IPA.pdf"
+                multi_lines = [
+                    "Certificate of Analysis | Product Information Sheet",
+                    "Reference Material",
+                    "Product Name: PAH Multi Standard 25  Lot Number: 0009912345",
+                    f"Product Number: PM-025-TEST  Lot Issue Date: {crm_pdf_issue}",
+                    f"Storage Conditions: Store Frozen.  Expiration Date: {crm_pdf_exp}",
+                    "Component Name  Concentration  Uncertainty  Unit  CAS  Analyte Lot",
+                ]
+                for idx_c in range(1, 26):
+                    multi_lines.append(
+                        f"analyte-pah-{idx_c:02d}  200.{idx_c % 9}  +/-  1.0  ug/mL  {100 + idx_c}-20-{(idx_c % 9)}  RM{10000 + idx_c}"
+                    )
+                multi_lines.extend([
+                    "Matrix: methylene chloride",
+                    "ANAB registered ISO 17034 Cert# AR-1936",
+                    "Contact chem-standards-support@agilent.com - www.agilent.com",
+                ])
+                multi_pdf_path.write_bytes(make_pdf_bytes_via_browser(multi_lines))
+
+                page.set_input_files("#atlas-pdf-file-input", str(multi_pdf_path))
+                page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=10000)
+                assert page.input_value("#atlas-pdf-category") == "crm"
+                assert page.input_value("#atlas-cert-issuer") == "Agilent Technologies", (
+                    f"Produttore Agilent non riconosciuto: {page.input_value('#atlas-cert-issuer')}"
+                )
+                assert page.input_value("#atlas-pdf-code") == "PM-025-TEST"
+                comp_rows_count = page.locator("#atlas-crm-components-tbody .atlas-crm-comp-row").count()
+                assert comp_rows_count == 25, f"Attesi 25 componenti CRM estratti dal PDF, trovati: {comp_rows_count}"
+                # Verifica filtro rapido nella tabella componenti
+                page.fill("#atlas-crm-comp-search", "pah-17")
+                visible_after_filter = page.locator("#atlas-crm-components-tbody .atlas-crm-comp-row:not(.hidden)").count()
+                assert visible_after_filter == 1, f"Filtro tabella CRM non funzionante: atteso 1 visibile, trovati {visible_after_filter}"
+                page.fill("#atlas-crm-comp-search", "")
+                page.get_by_role("button", name="Salva nell'Atlante").click()
+                page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
+            assert "PM-025-TEST" in page.locator("#atlas-assets-table").inner_text()
+            assert "25 componenti" in page.locator("#atlas-assets-table tr", has_text="PM-025-TEST").first.inner_text()
+
+            # Verifica Accettabilità su CRM multi-componente (25/25 conformi) + Verbale PDF con Allegato Componenti
+            multi_row = page.locator("#atlas-assets-table tr", has_text="PM-025-TEST").first
+            multi_row.locator("button[data-atlas-action='verify-cert']").click()
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            multi_eval_txt = page.locator("#acc-eval-preview").inner_text()
+            assert "CONFORME (IDONEO)" in multi_eval_txt.upper() and "25" in multi_eval_txt, (
+                f"Verifica multi-componente 25 analiti non coerente: {multi_eval_txt[:300]}"
+            )
+            page.fill("#acc-verified-by", "Dott.ssa Bianchi")
+            page.check("#acc-download-pdf")
+            with page.expect_download(timeout=15000) as multi_pdf_dl_info:
+                page.get_by_role("button", name="Salva Conferma Metrologica").click()
+            multi_pdf_dl = multi_pdf_dl_info.value
+            assert Path(multi_pdf_dl.path()).stat().st_size > 3500, "Verbale PDF multi-componente troppo piccolo."
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
+            # Verifica che se anche 1 solo componente su 25 sfora U_rel%, l'esito diventa NON CONFORME
+            multi_fail_check = page.evaluate("""() => {
+                const prof = getAtlasCriteriaProfileById('prof-crm-iso17034');
+                const asset = appState.libraries.calibrationAtlas.assets.find(a => a.code === 'PM-025-TEST');
+                const certClone = deepCopy(asset.certificates[0]);
+                certClone.metrology.components[12].uncertainty = 12.0; // 6% > 2%
+                const res = evaluateCalibrationAcceptability(asset, certClone, prof);
+                return { status: res.status, hasAnalyteMention: res.checks.some(c => c.name.includes('analyte-pah-13')) };
+            }""")
+            assert multi_fail_check["status"] == "non_conforme" and multi_fail_check["hasAnalyteMention"], (
+                f"Verifica anomalia singolo componente CRM non coerente: {multi_fail_check}"
+            )
+
+            # Controlla anche l'export Excel aggiornato con tutti i 25 analiti nel foglio Componenti_CRM
+            with page.expect_download(timeout=15000) as atlas_multi_xl_info:
+                page.click("#btn-atlas-export-excel")
+            atlas_multi_xl_path = Path(atlas_multi_xl_info.value.path())
+            atlas_multi_sheets = read_xlsx_sheet_names(atlas_multi_xl_path)
+            assert "Componenti_CRM" in atlas_multi_sheets, f"Foglio Componenti_CRM mancante: {atlas_multi_sheets}"
+            with zipfile.ZipFile(atlas_multi_xl_path, "r") as zf:
+                comp_idx = atlas_multi_sheets.index("Componenti_CRM") + 1
+                comp_xml = zf.read(f"xl/worksheets/sheet{comp_idx}.xml").decode("utf-8", errors="ignore")
+                comp_row_count = comp_xml.count("<row ")
+                assert comp_row_count >= 26, f"Foglio Componenti_CRM atteso >= 26 righe (intestazione + 25 analiti), trovate {comp_row_count}"
+
             print(
-                f"  OK - Atlante Tarature (Tappe 1–4 complete) verificato offline "
-                f"(importazione, storico, semafori, filtri, export {atlas_dl.suggested_filename} [3 fogli], "
-                f"lettura PDF, sync Librerie, Conferma Metrologica ILAC-G8 3 colori, ISO 8655-2 e {conf_pdf_dl.suggested_filename})."
+                f"  OK - Atlante Tarature (Tappe 1–4 + CRM multi-componente) verificato offline "
+                f"(importazione, storico, semafori, filtri, export {atlas_dl.suggested_filename} [4 fogli incl. Componenti_CRM], "
+                f"lettura PDF 25 analiti, sync Librerie, Conferma Metrologica ILAC-G8 3 colori, ISO 8655-2 e {conf_pdf_dl.suggested_filename})."
             )
 
             # 8. Verifica assenza errori JavaScript e richieste esterne
