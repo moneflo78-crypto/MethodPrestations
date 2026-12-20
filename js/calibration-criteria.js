@@ -304,6 +304,110 @@ function getIsoGlasswareToleranceMl(standardRef, volumeMl) {
     return null;
 }
 
+function getMethodsLibraryMapSafe() {
+    if (typeof appState !== 'undefined' && appState?.libraries?.methods && typeof appState.libraries.methods === 'object') {
+        return appState.libraries.methods;
+    }
+    if (typeof DEFAULT_METHODS_LIBRARY !== 'undefined' && DEFAULT_METHODS_LIBRARY && typeof DEFAULT_METHODS_LIBRARY === 'object') {
+        return DEFAULT_METHODS_LIBRARY;
+    }
+    return {};
+}
+
+function normalizeCrmRelativeUncertaintyPercent(component, metrology) {
+    if (!component) return null;
+    const nom = Number(component.nominalValue);
+    const unc = Number(component.uncertainty);
+    if (!Number.isFinite(nom) || nom <= 0 || !Number.isFinite(unc)) return null;
+
+    const kRaw = Number(metrology?.k);
+    const kCert = (Number.isFinite(kRaw) && kRaw > 0) ? kRaw : 2;
+    const uRelRawPct = (Math.abs(unc) / nom) * 100;
+    const uRelK2Pct = uRelRawPct * (2 / kCert);
+    const normalized = Math.abs(kCert - 2) > 1e-6;
+
+    return {
+        uRelRawPct,
+        uRelK2Pct,
+        kCert,
+        normalized
+    };
+}
+
+function resolveCrmEffectiveLimit(profile) {
+    const p = profile?.params || {};
+    const linkedIds = Array.isArray(p.linkedMethodIds) ? p.linkedMethodIds.filter(Boolean) : [];
+    const limitMode = p.limitMode === 'methods' || (p.limitMode !== 'manual' && linkedIds.length > 0) ? 'methods' : 'manual';
+
+    if (limitMode === 'methods') {
+        const methodsLib = getMethodsLibraryMapSafe();
+        const resolvedMethods = [];
+        const missingMethods = [];
+
+        linkedIds.forEach(id => {
+            const m = methodsLib[id];
+            if (!m) {
+                missingMethods.push(id);
+                return;
+            }
+            const uRif = Number(m.u_rif_perc);
+            resolvedMethods.push({
+                id,
+                name: m.name || id,
+                uRifPerc: Number.isFinite(uRif) && uRif > 0 ? uRif : NaN
+            });
+        });
+
+        const validMethods = resolvedMethods.filter(rm => Number.isFinite(rm.uRifPerc) && rm.uRifPerc > 0);
+        if (validMethods.length > 0) {
+            const strictest = validMethods.reduce((min, cur) => (cur.uRifPerc < min.uRifPerc ? cur : min), validMethods[0]);
+            const methodNames = validMethods.map(rm => `${rm.name} (${rm.uRifPerc}%)`).join(', ');
+            return {
+                mode: 'methods',
+                limit: strictest.uRifPerc,
+                limitingMethodId: strictest.id,
+                limitingMethodName: strictest.name,
+                validMethods,
+                missingMethods,
+                invalidMethods: resolvedMethods.filter(rm => !Number.isFinite(rm.uRifPerc) || rm.uRifPerc <= 0),
+                sourceDescription: validMethods.length === 1
+                    ? `da metodo: ${strictest.name}`
+                    : `metodo più severo: ${strictest.name} tra ${validMethods.length} metodi`,
+                fullSummary: `≤ ${strictest.uRifPerc}% (k=2 · ${methodNames})`
+            };
+        }
+
+        return {
+            mode: 'methods',
+            limit: NaN,
+            limitingMethodId: null,
+            limitingMethodName: null,
+            validMethods: [],
+            missingMethods,
+            invalidMethods: resolvedMethods,
+            sourceDescription: linkedIds.length === 0
+                ? 'nessun metodo selezionato nel profilo'
+                : 'metodi collegati non trovati o senza u_rif_perc > 0',
+            fullSummary: linkedIds.length === 0 ? 'Nessun metodo collegato' : 'Metodi collegati non validi'
+        };
+    }
+
+    const manualVal = p.maxRelUncertaintyPercent !== null && p.maxRelUncertaintyPercent !== '' && p.maxRelUncertaintyPercent !== undefined
+        ? Number(p.maxRelUncertaintyPercent)
+        : NaN;
+    return {
+        mode: 'manual',
+        limit: Number.isFinite(manualVal) && manualVal > 0 ? manualVal : NaN,
+        limitingMethodId: null,
+        limitingMethodName: null,
+        validMethods: [],
+        missingMethods: [],
+        invalidMethods: [],
+        sourceDescription: 'soglia manuale fissa',
+        fullSummary: Number.isFinite(manualVal) && manualVal > 0 ? `≤ ${manualVal}% (k=2 · manuale)` : 'Soglia non definita'
+    };
+}
+
 function summarizeCriteriaProfileLimits(profile) {
     if (!profile || !profile.params) return '-';
     const p = profile.params;
@@ -339,8 +443,18 @@ function summarizeCriteriaProfileLimits(profile) {
         }
         case 'crm': {
             const parts = [];
-            if (p.maxRelUncertaintyPercent !== null && p.maxRelUncertaintyPercent !== undefined && p.maxRelUncertaintyPercent !== '') parts.push(`U_rel,CRM ≤ ${p.maxRelUncertaintyPercent}%`);
-            if (p.requireIso17034) parts.push('Produttore ISO 17034');
+            const eff = resolveCrmEffectiveLimit(profile);
+            if (eff.mode === 'methods') {
+                if (Number.isFinite(eff.limit)) {
+                    const namesShort = eff.validMethods.map(m => m.name).join(', ');
+                    parts.push(`U_rel,CRM ≤ ${eff.limit}% (k=2 · da: ${namesShort})`);
+                } else {
+                    parts.push('Metodi collegati da verificare');
+                }
+            } else if (Number.isFinite(eff.limit)) {
+                parts.push(`U_rel,CRM ≤ ${eff.limit}% (k=2 · manuale)`);
+            }
+            parts.push(p.requireIso17034 !== false ? 'Produttore ISO 17034 richiesto' : 'ISO 17034 non obbligatorio');
             return parts.join(' | ') || '-';
         }
         default:
@@ -400,8 +514,10 @@ function evaluateCalibrationAcceptability(asset, cert, profile, formalChecksInpu
     }
 
     // 2. Controlli formali documentali (ISO/IEC 17025 §6.4 / §6.5)
-    const issuerLabel = asset.category === 'crm' ? 'Produttore accreditato ISO 17034' : 'Ente taratura accreditato (ACCREDIA / ILAC-MRA)';
-    if (!formal.accreditedIssuer) {
+    const isCrm = asset.category === 'crm';
+    const issuerRequired = isCrm ? (profile?.params?.requireIso17034 !== false) : true;
+    const issuerLabel = isCrm ? 'Produttore accreditato ISO 17034' : 'Ente taratura accreditato (ACCREDIA / ILAC-MRA)';
+    if (issuerRequired && !formal.accreditedIssuer) {
         addCheck(issuerLabel, 'Non confermato', 'Richiesto (o giustificato)', 'guard', 'Documentare la qualifica alternativa del fornitore/centro.');
     }
     if (!formal.siTraceability) {
@@ -680,36 +796,81 @@ function evaluateCalibrationAcceptability(asset, cert, profile, formalChecksInpu
             }
         }
 
-        // --- MATERIALI CRM (ISO 17034 + U_rel,CRM <= soglia su 1 o N componenti) ---
+        // --- MATERIALI CRM (ISO 17034 + U_rel,CRM k=2 <= soglia da metodi o manuale su 1 o N componenti) ---
         if (asset.category === 'crm') {
-            const maxRelCrm = p.maxRelUncertaintyPercent !== null && p.maxRelUncertaintyPercent !== '' && p.maxRelUncertaintyPercent !== undefined ? Number(p.maxRelUncertaintyPercent) : NaN;
+            const effCrm = resolveCrmEffectiveLimit(profile);
+            const maxRelCrm = effCrm.limit;
+            const limitLabel = Number.isFinite(maxRelCrm) && maxRelCrm > 0
+                ? (effCrm.mode === 'methods' ? `≤ ${maxRelCrm}% (k=2 · ${effCrm.sourceDescription})` : `≤ ${maxRelCrm}% (k=2)`)
+                : 'Limite U_rel non definito';
             const comps = typeof getNormalizedCrmComponents === 'function' ? getNormalizedCrmComponents(m) : [];
 
-            if (Number.isFinite(maxRelCrm) && maxRelCrm > 0) {
+            if (effCrm.mode === 'methods' && effCrm.missingMethods.length > 0) {
+                addCheck(
+                    'Metodi collegati in libreria',
+                    `${effCrm.missingMethods.length} metodo/i mancante/i: ${effCrm.missingMethods.join(', ')}`,
+                    'Tutti i metodi presenti',
+                    'guard',
+                    'Uno o più metodi collegati al profilo non sono più presenti nella Libreria Metodi. Aggiorna il profilo CRM.'
+                );
+            }
+
+            if (effCrm.mode === 'methods' && effCrm.invalidMethods.length > 0) {
+                addCheck(
+                    'Valore u_rif_perc in libreria metodi',
+                    `Mancante o ≤ 0 per: ${effCrm.invalidMethods.map(im => im.name).join(', ')}`,
+                    'u_rif_perc > 0',
+                    'guard',
+                    'Completa il valore u_rif_perc nella Libreria Metodi per applicare il controllo automatico.'
+                );
+            }
+
+            if (!Number.isFinite(maxRelCrm) || maxRelCrm <= 0) {
+                addCheck(
+                    'Incertezza relativa CRM (U_rel% a k=2)',
+                    'Impossibile calcolare il limite',
+                    effCrm.mode === 'methods' ? 'Collega almeno 1 metodo valido' : 'Imposta soglia manuale > 0',
+                    'guard',
+                    `Criterio non disponibile (${effCrm.sourceDescription}).`
+                );
+            } else {
+                const formatURelTxt = (norm, c) => {
+                    const base = `${norm.uRelK2Pct.toFixed(3)}%`;
+                    const rawNote = norm.normalized
+                        ? ` [k=2, da ${norm.uRelRawPct.toFixed(3)}% a k=${norm.kCert}]`
+                        : '';
+                    return `${base}${rawNote} (${c.uncertainty} / ${c.nominalValue} ${c.unit || m.unit || ''})`;
+                };
+
                 if (comps.length === 0) {
-                    addCheck('Incertezza relativa CRM (U_rel%)', 'Valore o incertezza mancanti', `≤ ${maxRelCrm}%`, 'guard', 'Completa Valore certificato e Incertezza (±) nel certificato CRM.');
+                    addCheck('Incertezza relativa CRM (U_rel% a k=2)', 'Valore o incertezza mancanti', limitLabel, 'guard', 'Completa Valore certificato e Incertezza (±) nel certificato CRM.');
                 } else if (comps.length === 1) {
                     const c = comps[0];
-                    if (!Number.isFinite(c.nominalValue) || c.nominalValue <= 0 || !Number.isFinite(c.uncertainty)) {
-                        addCheck('Incertezza relativa CRM (U_rel%)', 'Valore o incertezza mancanti', `≤ ${maxRelCrm}%`, 'guard', 'Completa Valore certificato e Incertezza (±) nel certificato CRM.');
+                    const norm = normalizeCrmRelativeUncertaintyPercent(c, m);
+                    if (!norm) {
+                        addCheck('Incertezza relativa CRM (U_rel% a k=2)', 'Valore o incertezza mancanti', limitLabel, 'guard', 'Completa Valore certificato e Incertezza (±) nel certificato CRM.');
                     } else {
-                        const uRelPct = (c.uncertainty / c.nominalValue) * 100;
-                        const ok = uRelPct <= maxRelCrm + 1e-12;
+                        const ok = norm.uRelK2Pct <= maxRelCrm + 1e-12;
                         const compLabel = (c.name && c.name !== 'Componente certificato') ? ` (${c.name})` : '';
+                        const kNote = norm.normalized ? ` Normalizzata a k=2 dal valore sul certificato (k=${norm.kCert}).` : '';
+                        const srcNote = effCrm.mode === 'methods' ? ` Limite ricavato dal ${effCrm.sourceDescription}.` : '';
                         addCheck(
                             `Incertezza relativa certificata CRM${compLabel}`,
-                            `${uRelPct.toFixed(3)}% (${c.uncertainty} / ${c.nominalValue} ${c.unit || m.unit || ''})`,
-                            `≤ ${maxRelCrm}%`,
+                            formatURelTxt(norm, c),
+                            limitLabel,
                             ok ? 'pass' : 'fail',
-                            ok ? 'Incertezza relativa del CRM compatibile con il budget del metodo.' : `Incertezza relativa CRM (${uRelPct.toFixed(3)}%) superiore al limite (${maxRelCrm}%).`
+                            (ok
+                                ? 'Incertezza relativa del CRM (k=2) compatibile con il budget del metodo.'
+                                : `Incertezza relativa CRM a k=2 (${norm.uRelK2Pct.toFixed(3)}%) superiore al limite (${maxRelCrm}%).`) + kNote + srcNote
                         );
                     }
                 } else {
                     const evaluated = comps.map((c, idx) => {
-                        const valid = Number.isFinite(c.nominalValue) && c.nominalValue > 0 && Number.isFinite(c.uncertainty);
-                        const uRelPct = valid ? (c.uncertainty / c.nominalValue) * 100 : null;
+                        const norm = normalizeCrmRelativeUncertaintyPercent(c, m);
+                        const valid = norm !== null;
+                        const uRelPct = valid ? norm.uRelK2Pct : null;
                         const ok = valid ? (uRelPct <= maxRelCrm + 1e-12) : null;
-                        return { idx: idx + 1, comp: c, valid, uRelPct, ok };
+                        return { idx: idx + 1, comp: c, valid, norm, uRelPct, ok };
                     });
                     const validItems = evaluated.filter(e => e.valid);
                     const failedItems = evaluated.filter(e => e.valid && !e.ok);
@@ -723,20 +884,22 @@ function evaluateCalibrationAcceptability(asset, cert, profile, formalChecksInpu
                         if (!worstItem || it.uRelPct > worstItem.uRelPct) worstItem = it;
                     }
 
+                    const kAnyNorm = validItems.some(it => it.norm?.normalized);
+                    const kNote = kAnyNorm ? ` (valori riportati a k=2 dal certificato k=${validItems[0].norm.kCert})` : '';
                     const globalOutcome = failedItems.length > 0 ? 'fail' : (incompleteItems.length > 0 ? 'guard' : 'pass');
                     const measuredSummary = worstItem
-                        ? `Max ${worstItem.uRelPct.toFixed(3)}% (${worstItem.comp.name}) · Range ${minURel.toFixed(3)}%–${worstItem.uRelPct.toFixed(3)}%`
+                        ? `Max ${worstItem.uRelPct.toFixed(3)}% (${worstItem.comp.name}) · Range ${minURel.toFixed(3)}%–${worstItem.uRelPct.toFixed(3)}%${kAnyNorm ? ' [k=2]' : ''}`
                         : 'Valori incompleti';
                     const detailSummary = failedItems.length > 0
-                        ? `${failedItems.length} componenti su ${comps.length} superano il limite U_rel ≤ ${maxRelCrm}% (${passedCount} conformi${incompleteItems.length ? `, ${incompleteItems.length} incompleti` : ''}).`
+                        ? `${failedItems.length} componenti su ${comps.length} superano il limite U_rel ≤ ${maxRelCrm}% (${passedCount} conformi${incompleteItems.length ? `, ${incompleteItems.length} incompleti` : ''})${kNote}.`
                         : (incompleteItems.length > 0
-                            ? `${passedCount}/${comps.length} componenti conformi, ma ${incompleteItems.length} hanno valore o incertezza mancanti.`
-                            : `Tutti i ${comps.length} componenti certificati rispettano U_rel ≤ ${maxRelCrm}%.`);
+                            ? `${passedCount}/${comps.length} componenti conformi, ma ${incompleteItems.length} hanno valore o incertezza mancanti${kNote}.`
+                            : `Tutti i ${comps.length} componenti certificati rispettano U_rel ≤ ${maxRelCrm}%${kNote}.`);
 
                     addCheck(
                         `Incertezza relativa CRM multi-componente (${comps.length} analiti)`,
                         measuredSummary,
-                        `≤ ${maxRelCrm}%`,
+                        limitLabel,
                         globalOutcome,
                         detailSummary
                     );
@@ -748,15 +911,16 @@ function evaluateCalibrationAcceptability(asset, cert, profile, formalChecksInpu
                             addCheck(
                                 `Componente #${it.idx}: ${it.comp.name}`,
                                 'Dato mancante',
-                                `≤ ${maxRelCrm}%`,
+                                limitLabel,
                                 'guard',
                                 'Valore certificato o incertezza non compilati.'
                             );
                         } else {
+                            const extraK = it.norm?.normalized ? ` [k=2, da ${it.norm.uRelRawPct.toFixed(3)}% a k=${it.norm.kCert}]` : '';
                             addCheck(
                                 `Componente #${it.idx}: ${it.comp.name}`,
-                                `${it.uRelPct.toFixed(3)}% (${it.comp.uncertainty} / ${it.comp.nominalValue} ${it.comp.unit || ''})`,
-                                `≤ ${maxRelCrm}%`,
+                                `${it.uRelPct.toFixed(3)}%${extraK} (${it.comp.uncertainty} / ${it.comp.nominalValue} ${it.comp.unit || ''})`,
+                                limitLabel,
                                 'fail',
                                 `Supera il limite del profilo (${maxRelCrm}%).`
                             );
@@ -766,7 +930,7 @@ function evaluateCalibrationAcceptability(asset, cert, profile, formalChecksInpu
                         addCheck(
                             `Altri ${issues.length - 15} componenti con anomalie`,
                             `${issues.length} anomalie totali`,
-                            `≤ ${maxRelCrm}%`,
+                            limitLabel,
                             failedItems.length > 0 ? 'fail' : 'guard',
                             'Consulta la tabella completa dei componenti o il Verbale PDF per l\'elenco integrale.'
                         );
@@ -775,6 +939,8 @@ function evaluateCalibrationAcceptability(asset, cert, profile, formalChecksInpu
             }
         }
     }
+
+    const effCrmFinal = asset.category === 'crm' && profile ? resolveCrmEffectiveLimit(profile) : null;
 
     let status = 'conforme';
     let statusLabel = 'Conforme (Idoneo)';
@@ -794,7 +960,10 @@ function evaluateCalibrationAcceptability(asset, cert, profile, formalChecksInpu
         checks,
         profileId: profile?.id || null,
         profileName: profile?.name || 'Nessun profilo',
-        sourceRef: profile?.sourceRef || ''
+        sourceRef: profile?.sourceRef || '',
+        effectiveCrmLimit: effCrmFinal && Number.isFinite(effCrmFinal.limit) ? effCrmFinal.limit : null,
+        effectiveCrmLimitSource: effCrmFinal ? effCrmFinal.fullSummary : null,
+        crmLimitMode: effCrmFinal ? effCrmFinal.mode : null
     };
 }
 
@@ -934,23 +1103,124 @@ function buildCriteriaProfileParamsFieldsHTML(category, params = {}) {
                 </div>
             `;
         case 'crm':
-        default:
+        default: {
+            const linkedIds = Array.isArray(p.linkedMethodIds) ? p.linkedMethodIds : [];
+            const limitMode = p.limitMode === 'methods' || (p.limitMode !== 'manual' && linkedIds.length > 0) ? 'methods' : 'manual';
+            const methodsLib = getMethodsLibraryMapSafe();
+            const methodEntries = Object.entries(methodsLib);
+            const methodsCheckboxesHTML = methodEntries.length > 0
+                ? methodEntries.map(([id, m]) => {
+                    const checked = linkedIds.includes(id) ? 'checked' : '';
+                    const uRif = Number(m?.u_rif_perc);
+                    const uTxt = Number.isFinite(uRif) ? `${uRif}%` : 'n.d.';
+                    return `
+                        <label class="flex items-center justify-between gap-2 p-2 bg-white border border-indigo-100 rounded hover:bg-indigo-50 cursor-pointer text-xs">
+                            <span class="flex items-center gap-2 min-w-0">
+                                <input type="checkbox" class="h-4 w-4 crit-p-crm-method-chk" value="${escapeHtml(id)}" data-method-name="${escapeHtml(m?.name || id)}" data-u-rif="${Number.isFinite(uRif) ? uRif : ''}" ${checked}>
+                                <span class="text-gray-800 truncate">${escapeHtml(m?.name || id)}</span>
+                            </span>
+                            <span class="font-mono font-semibold text-indigo-800 whitespace-nowrap">u_rif = ${uTxt}</span>
+                        </label>
+                    `;
+                }).join('')
+                : '<p class="text-xs text-gray-500 italic">Nessun metodo presente nella Libreria Metodi.</p>';
+
+            const effPreview = resolveCrmEffectiveLimit({ category: 'crm', params: { ...p, limitMode, linkedMethodIds: linkedIds } });
+            const previewText = effPreview.mode === 'methods'
+                ? (Number.isFinite(effPreview.limit)
+                    ? `Limite automatico applicato: <strong>≤ ${effPreview.limit}%</strong> (k=2 · ${escapeHtml(effPreview.sourceDescription)})`
+                    : 'Seleziona almeno un metodo con u_rif_perc > 0 per calcolare il limite automatico.')
+                : (Number.isFinite(effPreview.limit)
+                    ? `Limite manuale applicato: <strong>≤ ${effPreview.limit}%</strong> (k=2)`
+                    : 'Inserisci una soglia manuale > 0.');
+
             return `
                 <div class="p-3 bg-indigo-50 rounded-md border border-indigo-200 space-y-3">
                     <h4 class="text-xs font-semibold text-indigo-900 uppercase">Parametri Materiale di Riferimento (CRM)</h4>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
                         <div>
-                            <label class="block text-xs font-medium text-gray-700">Incertezza relativa max U_rel,CRM (%) *</label>
-                            <input type="number" step="any" id="crit-p-crm-urel" class="mt-1 w-full p-2 border border-gray-300 rounded text-sm bg-white" value="${p.maxRelUncertaintyPercent ?? ''}" placeholder="Es: 2.0">
+                            <label for="crit-p-crm-mode" class="block text-xs font-medium text-gray-700">Origine del limite U_rel,CRM (a k=2) *</label>
+                            <select id="crit-p-crm-mode" class="mt-1 w-full p-2 border border-gray-300 rounded text-sm bg-white">
+                                <option value="manual" ${limitMode === 'manual' ? 'selected' : ''}>Soglia manuale fissa (%)</option>
+                                <option value="methods" ${limitMode === 'methods' ? 'selected' : ''}>Collegata a uno o più metodi della Libreria</option>
+                            </select>
                         </div>
-                        <label class="flex items-center space-x-2 text-sm text-gray-800 cursor-pointer mt-4">
+                        <label class="flex items-center space-x-2 text-sm text-gray-800 cursor-pointer md:mt-6">
                             <input type="checkbox" id="crit-p-crm-iso" class="h-4 w-4" ${p.requireIso17034 !== false ? 'checked' : ''}>
                             <span>Richiedi produttore accreditato <strong>ISO 17034</strong></span>
                         </label>
                     </div>
+
+                    <div id="crit-p-crm-manual-wrap" class="${limitMode === 'manual' ? '' : 'hidden'}">
+                        <label for="crit-p-crm-urel" class="block text-xs font-medium text-gray-700">Incertezza relativa max U_rel,CRM (%) a k=2 *</label>
+                        <input type="number" step="any" id="crit-p-crm-urel" class="mt-1 w-full md:w-1/2 p-2 border border-gray-300 rounded text-sm bg-white" value="${p.maxRelUncertaintyPercent ?? ''}" placeholder="Es: 2.0">
+                    </div>
+
+                    <div id="crit-p-crm-methods-wrap" class="${limitMode === 'methods' ? '' : 'hidden'} space-y-2">
+                        <div class="text-xs font-medium text-gray-700">
+                            Seleziona i metodi in cui viene usato questo CRM (verrà applicato automaticamente il valore <code>u_rif_perc</code> <strong>più severo</strong>):
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-1.5 max-h-52 overflow-y-auto p-1">
+                            ${methodsCheckboxesHTML}
+                        </div>
+                    </div>
+
+                    <div id="crit-p-crm-preview" class="text-xs text-indigo-900 bg-white border border-indigo-200 rounded p-2">
+                        ${previewText}
+                    </div>
                 </div>
             `;
+        }
     }
+}
+
+function bindCrmProfileParamsEvents(paramsWrap) {
+    if (!paramsWrap) return;
+    const modeSel = paramsWrap.querySelector('#crit-p-crm-mode');
+    if (!modeSel) return;
+
+    const manualWrap = paramsWrap.querySelector('#crit-p-crm-manual-wrap');
+    const methodsWrap = paramsWrap.querySelector('#crit-p-crm-methods-wrap');
+    const urelInput = paramsWrap.querySelector('#crit-p-crm-urel');
+    const previewEl = paramsWrap.querySelector('#crit-p-crm-preview');
+    const chks = Array.from(paramsWrap.querySelectorAll('.crit-p-crm-method-chk'));
+
+    const updateCrmPreview = () => {
+        const mode = modeSel.value === 'methods' ? 'methods' : 'manual';
+        if (manualWrap) manualWrap.classList.toggle('hidden', mode !== 'manual');
+        if (methodsWrap) methodsWrap.classList.toggle('hidden', mode !== 'methods');
+        if (!previewEl) return;
+
+        if (mode === 'methods') {
+            const selected = chks.filter(c => c.checked).map(c => ({
+                id: c.value,
+                name: c.dataset.methodName || c.value,
+                uRif: Number(c.dataset.uRif)
+            })).filter(x => Number.isFinite(x.uRif) && x.uRif > 0);
+
+            if (selected.length === 0) {
+                previewEl.innerHTML = 'Seleziona almeno un metodo con <code>u_rif_perc &gt; 0</code> per calcolare il limite automatico.';
+            } else {
+                const strictest = selected.reduce((min, cur) => (cur.uRif < min.uRif ? cur : min), selected[0]);
+                const srcTxt = selected.length === 1
+                    ? `da metodo: ${escapeHtml(strictest.name)}`
+                    : `metodo più severo: ${escapeHtml(strictest.name)} tra ${selected.length} metodi`;
+                previewEl.innerHTML = `Limite automatico applicato: <strong>≤ ${strictest.uRif}%</strong> (k=2 · ${srcTxt})`;
+            }
+        } else {
+            const val = parseFloat(String(urelInput?.value || '').replace(',', '.'));
+            if (Number.isFinite(val) && val > 0) {
+                previewEl.innerHTML = `Limite manuale applicato: <strong>≤ ${val}%</strong> (k=2)`;
+            } else {
+                previewEl.innerHTML = 'Inserisci una soglia manuale maggiore di 0.';
+            }
+        }
+    };
+
+    modeSel.addEventListener('change', updateCrmPreview);
+    if (urelInput) urelInput.addEventListener('input', updateCrmPreview);
+    chks.forEach(c => c.addEventListener('change', updateCrmPreview));
+    updateCrmPreview();
 }
 
 function readCriteriaProfileParamsFromForm(category, modalBody) {
@@ -1006,12 +1276,35 @@ function readCriteriaProfileParamsFromForm(category, modalBody) {
         }
         case 'crm':
         default: {
-            const maxRelUncertaintyPercent = readNum('#crit-p-crm-urel');
+            const limitMode = modalBody.querySelector('#crit-p-crm-mode')?.value === 'methods' ? 'methods' : 'manual';
             const requireIso17034 = Boolean(modalBody.querySelector('#crit-p-crm-iso')?.checked);
+            if (limitMode === 'methods') {
+                const linkedMethodIds = Array.from(modalBody.querySelectorAll('.crit-p-crm-method-chk:checked')).map(el => el.value).filter(Boolean);
+                if (linkedMethodIds.length === 0) {
+                    return { error: 'Seleziona almeno un metodo dalla Libreria oppure passa alla modalità "Soglia manuale fissa".' };
+                }
+                const manualBackup = readNum('#crit-p-crm-urel');
+                return {
+                    params: {
+                        limitMode: 'methods',
+                        linkedMethodIds,
+                        maxRelUncertaintyPercent: (manualBackup !== null && !Number.isNaN(manualBackup) && manualBackup > 0) ? manualBackup : null,
+                        requireIso17034
+                    }
+                };
+            }
+            const maxRelUncertaintyPercent = readNum('#crit-p-crm-urel');
             if (maxRelUncertaintyPercent === null || Number.isNaN(maxRelUncertaintyPercent) || maxRelUncertaintyPercent <= 0) {
                 return { error: 'Inserisci un limite U_rel,CRM (%) positivo.' };
             }
-            return { params: { maxRelUncertaintyPercent, requireIso17034 } };
+            return {
+                params: {
+                    limitMode: 'manual',
+                    linkedMethodIds: [],
+                    maxRelUncertaintyPercent,
+                    requireIso17034
+                }
+            };
         }
     }
 }
@@ -1057,9 +1350,11 @@ async function openEditCriteriaProfileModal(profile = null) {
         onOpen: (modalBody) => {
             const catSel = modalBody.querySelector('#crit-field-cat');
             const paramsWrap = modalBody.querySelector('#crit-params-wrapper');
+            bindCrmProfileParamsEvents(paramsWrap);
             if (catSel && paramsWrap) {
                 catSel.addEventListener('change', () => {
                     paramsWrap.innerHTML = buildCriteriaProfileParamsFieldsHTML(catSel.value, {});
+                    bindCrmProfileParamsEvents(paramsWrap);
                 });
             }
         },
@@ -1320,9 +1615,13 @@ async function openAtlasAcceptabilityModal(assetId, certId = null) {
         `
         : '';
 
-    const issuerCheckLabel = asset.category === 'crm'
-        ? 'Produttore accreditato ISO 17034'
-        : 'Ente di taratura accreditato (ACCREDIA / ILAC-MRA)';
+    const getIssuerCheckLabel = (prof) => {
+        if (asset.category !== 'crm') return 'Ente di taratura accreditato (ACCREDIA / ILAC-MRA)';
+        return prof?.params?.requireIso17034 === false
+            ? 'Produttore accreditato ISO 17034 (non richiesto dal profilo)'
+            : 'Produttore accreditato ISO 17034';
+    };
+    const issuerCheckLabel = getIssuerCheckLabel(suggestedProf);
 
     let latestEval = initialEval;
     let payloadToSave = null;
@@ -1353,7 +1652,7 @@ async function openAtlasAcceptabilityModal(assetId, certId = null) {
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs text-gray-800">
                         <label class="flex items-center space-x-2 cursor-pointer">
                             <input type="checkbox" id="acc-chk-accredited" class="h-4 w-4" ${initFormal.accreditedIssuer ? 'checked' : ''}>
-                            <span>${escapeHtml(issuerCheckLabel)}</span>
+                            <span id="acc-lbl-accredited">${escapeHtml(issuerCheckLabel)}</span>
                         </label>
                         <label class="flex items-center space-x-2 cursor-pointer">
                             <input type="checkbox" id="acc-chk-traceable" class="h-4 w-4" ${initFormal.siTraceability ? 'checked' : ''}>
@@ -1408,6 +1707,7 @@ async function openAtlasAcceptabilityModal(assetId, certId = null) {
             const profSel = modalBody.querySelector('#acc-profile-select');
             const usageSel = modalBody.querySelector('#acc-usage-mode');
             const chkAcc = modalBody.querySelector('#acc-chk-accredited');
+            const lblAcc = modalBody.querySelector('#acc-lbl-accredited');
             const chkTr = modalBody.querySelector('#acc-chk-traceable');
             const chkRg = modalBody.querySelector('#acc-chk-range');
             const chkVal = modalBody.querySelector('#acc-chk-valid');
@@ -1416,6 +1716,7 @@ async function openAtlasAcceptabilityModal(assetId, certId = null) {
 
             const recompute = () => {
                 const chosenProf = getAtlasCriteriaProfileById(profSel?.value);
+                if (lblAcc) lblAcc.textContent = getIssuerCheckLabel(chosenProf);
                 const formalNow = {
                     accreditedIssuer: Boolean(chkAcc?.checked),
                     siTraceability: Boolean(chkTr?.checked),
@@ -1461,6 +1762,9 @@ async function openAtlasAcceptabilityModal(assetId, certId = null) {
                     profileName: latestEval.profileName,
                     sourceRef: latestEval.sourceRef,
                     decisionRule: latestEval.decisionRule,
+                    effectiveCrmLimit: latestEval.effectiveCrmLimit ?? null,
+                    effectiveCrmLimitSource: latestEval.effectiveCrmLimitSource ?? null,
+                    crmLimitMode: latestEval.crmLimitMode ?? null,
                     formalChecks: latestEval.formalChecks,
                     checks: latestEval.checks,
                     verifiedBy,
@@ -1601,23 +1905,28 @@ function generateMetrologicalConfirmationPdf(asset, cert) {
     doc.text('2. Criterio di Accettabilità e Regola Decisionale', 14, y);
     y += 3;
 
+    const sec2Body = [
+        ['Profilo di Accettabilità', acc.profileName || '-'],
+        ['Fonte / Giustificazione EMA', acc.sourceRef || '-'],
+        ['Regola Decisionale', acc.decisionRule || 'ILAC-G8:09/2019 (3 zone, w = U)'],
+        ['Verifiche Formali', [
+            `Ente accreditato: ${acc.formalChecks?.accreditedIssuer ? 'SI' : 'NO'}`,
+            `Riferibilità SI: ${acc.formalChecks?.siTraceability ? 'SI' : 'NO'}`,
+            `Campo coperto: ${acc.formalChecks?.rangeCovered ? 'SI' : 'NO'}`,
+            `Validità: ${acc.formalChecks?.validDate ? 'SI' : 'NO'}`
+        ].join('  |  ')]
+    ];
+    if (asset.category === 'crm' && acc.effectiveCrmLimitSource) {
+        sec2Body.splice(2, 0, ['Limite U_rel CRM (k=2)', acc.effectiveCrmLimitSource]);
+    }
+
     doc.autoTable({
         startY: y,
         margin: { left: 14, right: 14 },
         theme: 'grid',
         styles: { fontSize: 8.3, cellPadding: 2.2, textColor: [31, 41, 55] },
         columnStyles: { 0: { fontStyle: 'bold', fillColor: [248, 250, 252], cellWidth: 48 } },
-        body: [
-            ['Profilo di Accettabilità', acc.profileName || '-'],
-            ['Fonte / Giustificazione EMA', acc.sourceRef || '-'],
-            ['Regola Decisionale', acc.decisionRule || 'ILAC-G8:09/2019 (3 zone, w = U)'],
-            ['Verifiche Formali', [
-                `Ente accreditato: ${acc.formalChecks?.accreditedIssuer ? 'SI' : 'NO'}`,
-                `Riferibilità SI: ${acc.formalChecks?.siTraceability ? 'SI' : 'NO'}`,
-                `Campo coperto: ${acc.formalChecks?.rangeCovered ? 'SI' : 'NO'}`,
-                `Validità: ${acc.formalChecks?.validDate ? 'SI' : 'NO'}`
-            ].join('  |  ')]
-        ]
+        body: sec2Body
     });
     y = doc.lastAutoTable.finalY + 7;
 
@@ -1685,9 +1994,10 @@ function generateMetrologicalConfirmationPdf(asset, cert) {
         const crmComps = getNormalizedCrmComponents(cert.metrology);
         if (crmComps.length > 1) {
             const prof = acc.profileId ? getAtlasCriteriaProfileById(acc.profileId) : null;
-            const maxRel = prof?.params?.maxRelUncertaintyPercent !== null && prof?.params?.maxRelUncertaintyPercent !== undefined
-                ? Number(prof.params.maxRelUncertaintyPercent)
-                : NaN;
+            const effLimitFallback = prof ? resolveCrmEffectiveLimit(prof).limit : NaN;
+            const maxRel = (acc.effectiveCrmLimit !== null && acc.effectiveCrmLimit !== undefined && Number.isFinite(Number(acc.effectiveCrmLimit)))
+                ? Number(acc.effectiveCrmLimit)
+                : effLimitFallback;
             if (y > 235) {
                 doc.addPage();
                 y = 20;
@@ -1695,12 +2005,14 @@ function generateMetrologicalConfirmationPdf(asset, cert) {
             doc.setTextColor(31, 41, 55);
             doc.setFont('helvetica', 'bold');
             doc.setFontSize(10);
-            doc.text(`Allegato — Componenti Certificati CRM (${crmComps.length} analiti)`, 14, y);
+            const limTitle = Number.isFinite(maxRel) && maxRel > 0 ? ` — Limite U_rel(k=2) <= ${maxRel}%` : '';
+            doc.text(`Allegato — Componenti Certificati CRM (${crmComps.length} analiti${limTitle})`, 14, y);
             y += 3;
 
             const compRows = crmComps.map((c, idx) => {
-                const valid = Number.isFinite(c.nominalValue) && c.nominalValue > 0 && Number.isFinite(c.uncertainty);
-                const uRelPct = valid ? (c.uncertainty / c.nominalValue) * 100 : null;
+                const norm = normalizeCrmRelativeUncertaintyPercent(c, cert.metrology);
+                const valid = norm !== null;
+                const uRelPct = valid ? norm.uRelK2Pct : null;
                 const valTxt = c.nominalValue !== null
                     ? `${c.nominalValue}${c.uncertainty !== null ? ` +/- ${c.uncertainty}` : ''}`
                     : '-';
@@ -1709,13 +2021,16 @@ function generateMetrologicalConfirmationPdf(asset, cert) {
                     if (!valid) esito = 'INCOMPLETO';
                     else esito = uRelPct <= maxRel + 1e-12 ? 'CONFORME' : 'NON CONFORME';
                 }
+                const uRelTxt = uRelPct !== null
+                    ? (norm.normalized ? `${uRelPct.toFixed(3)}% (k=2)` : `${uRelPct.toFixed(3)}%`)
+                    : '-';
                 return [
                     String(idx + 1),
                     c.name || '-',
                     c.cas || '-',
                     valTxt,
                     c.unit || cert.metrology?.unit || '',
-                    uRelPct !== null ? `${uRelPct.toFixed(3)}%` : '-',
+                    uRelTxt,
                     esito
                 ];
             });

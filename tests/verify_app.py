@@ -817,6 +817,66 @@ def run_checks() -> int:
                 f"Verifica anomalia singolo componente CRM non coerente: {multi_fail_check}"
             )
 
+            # Verifica Opzione A: profilo CRM collegato a più metodi, normalizzazione k=2 e rispetto spunta requireIso17034
+            crm_linked_check = page.evaluate("""() => {
+                const asset = appState.libraries.calibrationAtlas.assets.find(a => a.code === 'PM-025-TEST');
+                const mkCert = (val, unc, kVal = 2) => ({
+                    ...deepCopy(asset.certificates[0]),
+                    metrology: {
+                        k: kVal,
+                        unit: 'mg/L',
+                        components: [{ name: 'Pb', cas: '7439-92-1', nominalValue: val, uncertainty: unc, unit: 'mg/L' }]
+                    }
+                });
+                const profMulti = {
+                    id: 'prof-test-multi',
+                    category: 'crm',
+                    name: 'CRM Test Multi-Metodo',
+                    sourceRef: 'Libreria Metodi',
+                    params: { limitMode: 'methods', linkedMethodIds: ['metodo_metalli', 'metodo_anioni'], requireIso17034: true }
+                };
+                // metodo_metalli=1.5%, metodo_anioni=0.5% -> limite effettivo = 0.5%
+                const rFail = evaluateCalibrationAcceptability(asset, mkCert(1000, 10, 2), profMulti); // 1.0% > 0.5%
+                const rPass = evaluateCalibrationAcceptability(asset, mkCert(1000, 4, 2), profMulti);  // 0.4% <= 0.5%
+                // Normalizzazione k=1 -> k=2: 5/1000 = 0.5% a k=1 => 1.0% a k=2 > 0.5%
+                const rK1 = evaluateCalibrationAcceptability(asset, mkCert(1000, 5, 1), profMulti);
+                // Rispetto spunta requireIso17034
+                const profNoIso = { ...profMulti, params: { ...profMulti.params, requireIso17034: false } };
+                const formalNoAcc = { accreditedIssuer: false, siTraceability: true, rangeCovered: true, validDate: true };
+                const rNoIso = evaluateCalibrationAcceptability(asset, mkCert(1000, 4, 2), profNoIso, formalNoAcc);
+                const rWithIso = evaluateCalibrationAcceptability(asset, mkCert(1000, 4, 2), profMulti, formalNoAcc);
+                // Metodo rimosso/mancante -> zona di guardia
+                const profMissing = {
+                    id: 'prof-test-missing',
+                    category: 'crm',
+                    name: 'CRM Test Missing',
+                    sourceRef: 'Test',
+                    params: { limitMode: 'methods', linkedMethodIds: ['metodo_inesistente'], requireIso17034: true }
+                };
+                const rMissing = evaluateCalibrationAcceptability(asset, mkCert(1000, 4, 2), profMissing);
+
+                return {
+                    effLimit: rPass.effectiveCrmLimit,
+                    rFailStatus: rFail.status,
+                    rPassStatus: rPass.status,
+                    rK1Status: rK1.status,
+                    rK1MentionsK2: rK1.checks.some(c => c.measuredText.includes('k=2')),
+                    rNoIsoStatus: rNoIso.status,
+                    rWithIsoStatus: rWithIso.status,
+                    rMissingStatus: rMissing.status
+                };
+            }""")
+            assert crm_linked_check["effLimit"] == 0.5, f"Atteso limite più severo 0.5%, ottenuto: {crm_linked_check}"
+            assert crm_linked_check["rFailStatus"] == "non_conforme", f"Atteso non_conforme su 1.0% > 0.5%: {crm_linked_check}"
+            assert crm_linked_check["rPassStatus"] == "conforme", f"Atteso conforme su 0.4% <= 0.5%: {crm_linked_check}"
+            assert crm_linked_check["rK1Status"] == "non_conforme" and crm_linked_check["rK1MentionsK2"], (
+                f"Normalizzazione automatica k=1 -> k=2 non riuscita: {crm_linked_check}"
+            )
+            assert crm_linked_check["rNoIsoStatus"] == "conforme", f"requireIso17034=false non rispettato: {crm_linked_check}"
+            assert crm_linked_check["rWithIsoStatus"] == "con_riserva", f"requireIso17034=true non rispettato: {crm_linked_check}"
+            assert crm_linked_check["rMissingStatus"] == "con_riserva", f"Metodo mancante deve dare con_riserva: {crm_linked_check}"
+
+
             # Controlla anche l'export Excel aggiornato con tutti i 25 analiti nel foglio Componenti_CRM
             with page.expect_download(timeout=15000) as atlas_multi_xl_info:
                 page.click("#btn-atlas-export-excel")
