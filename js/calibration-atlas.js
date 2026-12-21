@@ -1133,7 +1133,7 @@ function buildPipettePointRowHTML(point = { volume: '', U_rel_percent: '', sysEr
     `;
 }
 
-const ATLAS_CRM_UNITS = ['mg/L', 'µg/L', 'µg/mL', 'mg/mL', 'ng/mL', 'g/L', '%', 'mg/kg', 'Altro'];
+const ATLAS_CRM_UNITS = ['mg/L', 'µg/L', 'µg/mL', 'mg/mL', 'ng/mL', 'g/L', 'pH', '%', 'mg/kg', 'Altro'];
 
 function buildCrmComponentRowHTML(comp = {}, idx = 0, defaultUnit = 'mg/L') {
     const valStr = (v) => (v !== '' && v !== undefined && v !== null ? escapeHtml(v) : '');
@@ -1364,9 +1364,9 @@ function buildPdfSummaryBannerHTML(parsed, extraHint = '') {
     if (parsed.isLikelyScanned) {
         return `
             <div class="atlas-pdf-banner atlas-pdf-banner-warn">
-                <strong>Attenzione — PDF probabilmente scansionato (immagine):</strong>
-                dal file <span class="font-mono">${escapeHtml(parsed.sourceFileName)}</span> (${parsed.pageCount} ${pageWord}) non è stato trovato testo selezionabile.
-                Puoi comunque compilare manualmente i campi qui sotto: il nome del file PDF verrà salvato come riferimento.
+                <strong>Attenzione — PDF solo-immagine (senza testo digitale):</strong>
+                il file <span class="font-mono">${escapeHtml(parsed.sourceFileName)}</span> (${parsed.pageCount} ${pageWord}) è una scansione cartacea oppure un PDF esportato come immagine senza testo selezionabile.
+                Usa l'<strong>anteprima visiva del PDF</strong> qui sotto per leggere i dati e compilarli nei campi (dove disponibile, scarica dal fornitore la versione PDF digitale originale per la lettura automatica).
             </div>
         `;
     }
@@ -1386,6 +1386,187 @@ function buildPdfSummaryBannerHTML(parsed, extraHint = '') {
             ${chips ? `<div class="atlas-pdf-chips">${chips}</div>` : ''}
         </div>
     `;
+}
+
+function buildPdfVisualPreviewHTML(autoOpen = false, hasFile = false) {
+    if (!hasFile) return '';
+    return `
+        <div id="atlas-pdf-visual-preview-box" class="border border-gray-300 rounded-md bg-gray-50 p-2 space-y-2">
+            <div class="flex flex-wrap justify-between items-center gap-2">
+                <button type="button" id="btn-atlas-pdf-preview-toggle" class="text-xs font-semibold text-indigo-800 bg-indigo-100 hover:bg-indigo-200 px-2.5 py-1 rounded">
+                    ${autoOpen ? 'Nascondi anteprima pagina PDF' : 'Mostra anteprima pagina PDF'}
+                </button>
+                <div id="atlas-pdf-preview-controls" class="${autoOpen ? 'flex' : 'hidden'} items-center gap-1.5 text-xs">
+                    <button type="button" id="btn-atlas-pdf-prev-page" class="px-2 py-0.5 bg-white border border-gray-300 rounded hover:bg-gray-100" title="Pagina precedente">◀</button>
+                    <span id="atlas-pdf-page-indicator" class="font-mono text-gray-700 px-1">Pag. 1 / 1</span>
+                    <button type="button" id="btn-atlas-pdf-next-page" class="px-2 py-0.5 bg-white border border-gray-300 rounded hover:bg-gray-100" title="Pagina successiva">▶</button>
+                    <span class="text-gray-300 mx-1">|</span>
+                    <button type="button" id="btn-atlas-pdf-zoom-out" class="px-2 py-0.5 bg-white border border-gray-300 rounded hover:bg-gray-100" title="Riduci zoom">−</button>
+                    <span id="atlas-pdf-zoom-indicator" class="font-mono text-gray-700 px-1">100%</span>
+                    <button type="button" id="btn-atlas-pdf-zoom-in" class="px-2 py-0.5 bg-white border border-gray-300 rounded hover:bg-gray-100" title="Aumenta zoom">+</button>
+                </div>
+            </div>
+            <div id="atlas-pdf-preview-viewport" class="${autoOpen ? '' : 'hidden'} max-h-96 overflow-auto bg-gray-200 border border-gray-300 rounded p-2 text-center">
+                <div id="atlas-pdf-preview-status" class="text-xs text-gray-600 py-4">Caricamento anteprima PDF offline...</div>
+                <canvas id="atlas-pdf-preview-canvas" class="mx-auto shadow bg-white hidden"></canvas>
+            </div>
+        </div>
+    `;
+}
+
+function bindPdfVisualPreview(container, sourceFile, autoOpen = false) {
+    if (!container || !sourceFile || typeof window.pdfjsLib === 'undefined') return null;
+    const box = container.querySelector('#atlas-pdf-visual-preview-box');
+    if (!box) return null;
+
+    const toggleBtn = box.querySelector('#btn-atlas-pdf-preview-toggle');
+    const controls = box.querySelector('#atlas-pdf-preview-controls');
+    const viewport = box.querySelector('#atlas-pdf-preview-viewport');
+    const statusEl = box.querySelector('#atlas-pdf-preview-status');
+    const canvas = box.querySelector('#atlas-pdf-preview-canvas');
+    const prevBtn = box.querySelector('#btn-atlas-pdf-prev-page');
+    const nextBtn = box.querySelector('#btn-atlas-pdf-next-page');
+    const pageInd = box.querySelector('#atlas-pdf-page-indicator');
+    const zoomOutBtn = box.querySelector('#btn-atlas-pdf-zoom-out');
+    const zoomInBtn = box.querySelector('#btn-atlas-pdf-zoom-in');
+    const zoomInd = box.querySelector('#atlas-pdf-zoom-indicator');
+
+    let isOpen = Boolean(autoOpen);
+    let pdfDoc = null;
+    let currentPage = 1;
+    let zoomFactor = 1.0;
+    let renderInProgress = false;
+    let pendingRender = false;
+    let disposed = false;
+
+    const updateNavUI = () => {
+        const total = pdfDoc ? pdfDoc.numPages : 1;
+        if (pageInd) pageInd.textContent = `Pag. ${currentPage} / ${total}`;
+        if (prevBtn) prevBtn.disabled = currentPage <= 1;
+        if (nextBtn) nextBtn.disabled = currentPage >= total;
+        if (zoomInd) zoomInd.textContent = `${Math.round(zoomFactor * 100)}%`;
+    };
+
+    const renderCurrentPage = async () => {
+        if (disposed || !pdfDoc || !canvas) return;
+        if (renderInProgress) {
+            pendingRender = true;
+            return;
+        }
+        renderInProgress = true;
+        try {
+            const page = await pdfDoc.getPage(currentPage);
+            if (disposed) return;
+            const baseViewport = page.getViewport({ scale: 1 });
+            const maxBaseWidth = Math.max(420, (viewport?.clientWidth || 720) - 24);
+            const fitScale = Math.min(2.2, maxBaseWidth / Math.max(1, baseViewport.width));
+            const vp = page.getViewport({ scale: fitScale * zoomFactor });
+            canvas.width = Math.ceil(vp.width);
+            canvas.height = Math.ceil(vp.height);
+            const ctx = canvas.getContext('2d');
+            await page.render({ canvasContext: ctx, viewport: vp }).promise;
+            if (!disposed) {
+                canvas.classList.remove('hidden');
+                if (statusEl) statusEl.classList.add('hidden');
+            }
+        } catch (err) {
+            if (!disposed && statusEl) {
+                statusEl.textContent = `Impossibile mostrare l'anteprima: ${err?.message || 'errore lettura pagina'}`;
+                statusEl.classList.remove('hidden');
+            }
+        } finally {
+            renderInProgress = false;
+            updateNavUI();
+            if (pendingRender && !disposed) {
+                pendingRender = false;
+                renderCurrentPage();
+            }
+        }
+    };
+
+    const ensureLoadedAndRender = async () => {
+        if (disposed) return;
+        if (pdfDoc) {
+            await renderCurrentPage();
+            return;
+        }
+        if (statusEl) {
+            statusEl.textContent = 'Caricamento anteprima PDF offline...';
+            statusEl.classList.remove('hidden');
+        }
+        try {
+            const buf = await sourceFile.arrayBuffer();
+            if (disposed) return;
+            pdfDoc = await window.pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+            if (disposed) {
+                pdfDoc.destroy?.();
+                return;
+            }
+            currentPage = 1;
+            updateNavUI();
+            await renderCurrentPage();
+        } catch (err) {
+            if (!disposed && statusEl) {
+                statusEl.textContent = `Impossibile aprire l'anteprima PDF: ${err?.message || 'file non leggibile'}`;
+                statusEl.classList.remove('hidden');
+            }
+        }
+    };
+
+    if (toggleBtn) {
+        toggleBtn.addEventListener('click', () => {
+            isOpen = !isOpen;
+            toggleBtn.textContent = isOpen ? 'Nascondi anteprima pagina PDF' : 'Mostra anteprima pagina PDF';
+            if (controls) {
+                controls.classList.toggle('hidden', !isOpen);
+                controls.classList.toggle('flex', isOpen);
+            }
+            if (viewport) viewport.classList.toggle('hidden', !isOpen);
+            if (isOpen) ensureLoadedAndRender();
+        });
+    }
+    if (prevBtn) {
+        prevBtn.addEventListener('click', () => {
+            if (pdfDoc && currentPage > 1) {
+                currentPage--;
+                renderCurrentPage();
+            }
+        });
+    }
+    if (nextBtn) {
+        nextBtn.addEventListener('click', () => {
+            if (pdfDoc && currentPage < pdfDoc.numPages) {
+                currentPage++;
+                renderCurrentPage();
+            }
+        });
+    }
+    if (zoomOutBtn) {
+        zoomOutBtn.addEventListener('click', () => {
+            zoomFactor = Math.max(0.6, Number((zoomFactor - 0.25).toFixed(2)));
+            renderCurrentPage();
+        });
+    }
+    if (zoomInBtn) {
+        zoomInBtn.addEventListener('click', () => {
+            zoomFactor = Math.min(2.5, Number((zoomFactor + 0.25).toFixed(2)));
+            renderCurrentPage();
+        });
+    }
+
+    if (isOpen) {
+        ensureLoadedAndRender();
+    }
+
+    return {
+        destroy: () => {
+            disposed = true;
+            if (pdfDoc && typeof pdfDoc.destroy === 'function') {
+                pdfDoc.destroy();
+            }
+            pdfDoc = null;
+        }
+    };
 }
 
 function buildAtlasCertificateFormHTML(asset, cert = null) {
@@ -2225,7 +2406,7 @@ function actionExportAtlasExcel() {
 // IMPORTAZIONE GUIDATA DA CERTIFICATO PDF OFFLINE (Tappa 2: Anteprima Modificabile)
 // =================================================================================
 
-function buildAtlasPdfReviewHTML(parsed, assets, matchInfo, duplicateInfo = null) {
+function buildAtlasPdfReviewHTML(parsed, assets, matchInfo, duplicateInfo = null, hasSourceFile = false) {
     const hasAssets = Array.isArray(assets) && assets.length > 0;
     const defaultMode = (parsed._preferredMode === 'existing' || parsed._preferredMode === 'new')
         ? parsed._preferredMode
@@ -2271,6 +2452,7 @@ function buildAtlasPdfReviewHTML(parsed, assets, matchInfo, duplicateInfo = null
             <div id="atlas-pdf-review-banner">
                 ${buildPdfSummaryBannerHTML(parsed, confHint)}
             </div>
+            ${buildPdfVisualPreviewHTML(Boolean(parsed.isLikelyScanned), hasSourceFile)}
 
             <!-- Scelta destinazione: rinnovo scheda esistente oppure nuova scheda -->
             <div class="atlas-pdf-mode-box space-y-3">
@@ -2387,17 +2569,21 @@ function buildAtlasPdfReviewHTML(parsed, assets, matchInfo, duplicateInfo = null
     `;
 }
 
-async function openAtlasPdfReviewModal(parsed, matchInfo, duplicateInfo = null) {
+async function openAtlasPdfReviewModal(parsed, matchInfo, duplicateInfo = null, sourceFile = null) {
     const atlas = ensureCalibrationAtlas();
     let activeCategory = (matchInfo?.asset?.category) ? matchInfo.asset.category : (parsed.category || 'instrument');
     let validatedPayload = null;
+    let previewHandle = null;
 
     const confirmed = await formModal.show({
         title: `Anteprima Certificato PDF — ${parsed.sourceFileName || 'Documento'}`,
-        bodyHTML: buildAtlasPdfReviewHTML(parsed, atlas.assets, matchInfo, duplicateInfo),
+        bodyHTML: buildAtlasPdfReviewHTML(parsed, atlas.assets, matchInfo, duplicateInfo, Boolean(sourceFile)),
         wide: true,
         onOpen: (modalBody) => {
             bindAtlasPipettePointsListeners(modalBody);
+            if (sourceFile) {
+                previewHandle = bindPdfVisualPreview(modalBody, sourceFile, Boolean(parsed.isLikelyScanned));
+            }
 
             const modeRadios = modalBody.querySelectorAll('input[name="atlas-pdf-mode"]');
             const existingSec = modalBody.querySelector('#atlas-pdf-existing-section');
@@ -2546,6 +2732,10 @@ async function openAtlasPdfReviewModal(parsed, matchInfo, duplicateInfo = null) 
         ]
     });
 
+    if (previewHandle && typeof previewHandle.destroy === 'function') {
+        previewHandle.destroy();
+        previewHandle = null;
+    }
     if (!confirmed || !validatedPayload) return;
 
     const nowIso = new Date().toISOString();
@@ -2628,7 +2818,7 @@ async function actionImportAtlasFromPdfFile(file) {
             importBtn.disabled = false;
             importBtn.textContent = prevLabel;
         }
-        await openAtlasPdfReviewModal(parsed, matchInfo, duplicateInfo);
+        await openAtlasPdfReviewModal(parsed, matchInfo, duplicateInfo, file);
     } catch (err) {
         console.error('Errore lettura certificato PDF:', err);
         showToast(`Impossibile leggere il PDF "${file.name}": ${err.message || 'file non valido o protetto da password.'}`, 'error');
@@ -2697,7 +2887,7 @@ function evaluateAtlasBatchItem(item, assets, previousItems) {
     } else if (missing.length > 0 || (p.isLikelyScanned && !item.userEdited)) {
         item.status = 'warning';
         item.statusReason = p.isLikelyScanned && !item.userEdited
-            ? 'PDF scansionato senza testo: clicca Modifica per compilare i campi.'
+            ? 'PDF solo-immagine senza testo (scansione o appiattito): clicca "Vedi / Modifica" per aprirne l\'anteprima visiva e compilare i campi.'
             : `Campi obbligatori mancanti: ${missing.join(', ')}.`;
         if (!item.userToggledSelection) item.selected = false;
     } else if (item.mode === 'existing') {
@@ -2915,7 +3105,7 @@ async function openAtlasBatchPdfImportModal(initialFiles = []) {
                             <td>${certSummary}</td>
                             <td class="text-xs text-gray-700">${summarizeBatchItemDetails(item)}</td>
                             <td style="text-align:right;white-space:nowrap;">
-                                ${p ? `<button type="button" class="btn-batch-edit-item text-xs bg-yellow-100 text-yellow-800 font-semibold py-1 px-2 rounded hover:bg-yellow-200 mr-1" data-batch-id="${escapeHtml(item.id)}">Modifica</button>` : ''}
+                                ${p ? `<button type="button" class="btn-batch-edit-item text-xs bg-yellow-100 text-yellow-800 font-semibold py-1 px-2 rounded hover:bg-yellow-200 mr-1" data-batch-id="${escapeHtml(item.id)}">${p.isLikelyScanned && item.sourceFile ? 'Vedi / Modifica' : 'Modifica'}</button>` : ''}
                                 <button type="button" class="btn-batch-remove-item text-xs text-red-600 hover:text-red-800 font-bold px-1" data-batch-id="${escapeHtml(item.id)}" title="Rimuovi dalla lista">&times;</button>
                             </td>
                         </tr>
@@ -2926,10 +3116,15 @@ async function openAtlasBatchPdfImportModal(initialFiles = []) {
             };
 
             let activeEditCategory = 'instrument';
+            let activeEditPreviewHandle = null;
 
             const openInlineEditForItem = (itemId) => {
                 const item = batchItems.find(it => it.id === itemId);
                 if (!item || !item.parsed) return;
+                if (activeEditPreviewHandle && typeof activeEditPreviewHandle.destroy === 'function') {
+                    activeEditPreviewHandle.destroy();
+                    activeEditPreviewHandle = null;
+                }
                 editingItemId = itemId;
                 const pCopy = deepCopy(item.parsed);
                 pCopy._preferredMode = item.mode;
@@ -2939,8 +3134,11 @@ async function openAtlasBatchPdfImportModal(initialFiles = []) {
                     : (pCopy.category || 'instrument');
 
                 if (editTitle) editTitle.textContent = `Controllo / Modifica — ${item.fileName}`;
-                editContainer.innerHTML = buildAtlasPdfReviewHTML(pCopy, atlas.assets, item.matchInfo, item.duplicateInfo);
+                editContainer.innerHTML = buildAtlasPdfReviewHTML(pCopy, atlas.assets, item.matchInfo, item.duplicateInfo, Boolean(item.sourceFile));
                 bindAtlasPipettePointsListeners(editContainer);
+                if (item.sourceFile) {
+                    activeEditPreviewHandle = bindPdfVisualPreview(editContainer, item.sourceFile, Boolean(pCopy.isLikelyScanned));
+                }
 
                 const modeRadios = editContainer.querySelectorAll('input[name="atlas-pdf-mode"]');
                 const existingSec = editContainer.querySelector('#atlas-pdf-existing-section');
@@ -2998,6 +3196,10 @@ async function openAtlasBatchPdfImportModal(initialFiles = []) {
             };
 
             const closeInlineEdit = () => {
+                if (activeEditPreviewHandle && typeof activeEditPreviewHandle.destroy === 'function') {
+                    activeEditPreviewHandle.destroy();
+                    activeEditPreviewHandle = null;
+                }
                 editingItemId = null;
                 editContainer.innerHTML = '';
                 editView.classList.add('hidden');
@@ -3103,6 +3305,7 @@ async function openAtlasBatchPdfImportModal(initialFiles = []) {
                     const item = {
                         id: generateAtlasId('batch'),
                         fileName: file.name,
+                        sourceFile: file,
                         parsed: null,
                         parseError: '',
                         status: 'new',

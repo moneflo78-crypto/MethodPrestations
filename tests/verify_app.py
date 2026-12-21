@@ -580,8 +580,8 @@ def run_checks() -> int:
                 page.set_input_files("#atlas-pdf-file-input", str(scan_pdf))
                 page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=10000)
                 scan_modal_text = page.locator("#form-modal-body").inner_text()
-                assert "PDF probabilmente scansionato" in scan_modal_text, (
-                    "Avviso per PDF scansionato senza testo non visualizzato."
+                assert "PDF solo-immagine" in scan_modal_text, (
+                    "Avviso per PDF solo-immagine senza testo non visualizzato."
                 )
                 page.get_by_role("button", name="Annulla").click()
                 page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
@@ -988,6 +988,70 @@ def run_checks() -> int:
                 assert "CRM-BATCH-CD" in atlas_txt_after_batch and "MAT-250-BATCH" in atlas_txt_after_batch, (
                     "Le nuove schede importate dal batch non compaiono nell'Atlante."
                 )
+
+                # C) Verifica parsing stile Giorgio Bormac (spazi spezzati, data emissione su riga sotto, dominio vs NIST, unità pH)
+                bormac_check = page.evaluate("""() => {
+                    const rawLines = [
+                        "Certificate of Analysis",
+                        "Buffer Solution pH 7.00 (25°C)",
+                        "Product Number / Codice / Artikel Nr. / Cat n°:  51100043 / 51100143 / 51100243",
+                        "Lot Number / Lotto / Chargen Nr. / Lote n. :  2 0205519",
+                        "Expiry date / Scadenza / Verfallsdatum / Fecha de caducidad :  3 1 / 0 5 /202 8",
+                        "Actual value / Valore riscontrato / Wert / Valor actual :  7 . 00 ( 25°C , 1 3 /0 5 / 202 5 )",
+                        "Accuracy / Accuratezza / Genauigkeit / Precisión:  ± 0.0 2",
+                        "pH 6.9 8 – 7.0 2 (25°C)",
+                        "Measurement taken by comparison with standard referable to National Institute of Standards and Technology",
+                        "D ate of issue of the certificate / Data del certificato",
+                        "11 /0 6 / 202 5",
+                        "info@giorgiobormac.com"
+                    ];
+                    const repaired = rawLines.map(repairSplitTokensInPdfLine);
+                    const p = parseCalibrationCertificateText({
+                        plainText: repaired.join('\\n'),
+                        lines: repaired,
+                        fileName: 'CRM_51100043_TEST.pdf',
+                        pageCount: 1,
+                        isLikelyScanned: false
+                    });
+                    return {
+                        cat: p.category,
+                        issuer: p.issuer,
+                        code: p.code,
+                        lot: p.serialOrLot,
+                        name: p.name,
+                        issueDate: p.issueDate,
+                        expiryDate: p.expiryDate,
+                        val: p.metrology.nominalValue,
+                        unc: p.metrology.uncertainty,
+                        unit: p.metrology.unit
+                    };
+                }""")
+                assert bormac_check["cat"] == "crm" and bormac_check["issuer"] == "Giorgio Bormac", f"Bormac issuer/cat errati: {bormac_check}"
+                assert bormac_check["code"] == "51100043" and bormac_check["lot"] == "20205519", f"Bormac codice/lotto errati: {bormac_check}"
+                assert bormac_check["issueDate"] == "2025-06-11" and bormac_check["expiryDate"] == "2028-05-31", f"Bormac date errate: {bormac_check}"
+                assert bormac_check["val"] == 7 and bormac_check["unc"] == 0.02 and bormac_check["unit"] == "pH", f"Bormac metrologia pH errata: {bormac_check}"
+
+                # D) Verifica PDF solo-immagine in importazione massiva: categoria crm da nome file, niente falso positivo 'testo', anteprima canvas attiva
+                scan_pdf = b_dir / "CRM_SCAN_TEST_2026.pdf"
+                scan_pdf.write_bytes(make_pdf_bytes_via_browser([]))
+                page.set_input_files("#atlas-pdf-batch-input", [str(scan_pdf)])
+                page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=10000)
+                page.wait_for_function(
+                    "() => document.getElementById('atlas-batch-kpi-total')?.textContent === '1' && document.getElementById('atlas-batch-progress')?.classList.contains('hidden')",
+                    timeout=15000,
+                )
+                assert "Vedi / Modifica" in page.locator("#atlas-batch-table-body").inner_text(), (
+                    "Pulsante 'Vedi / Modifica' mancante per PDF solo-immagine in sala d'attesa."
+                )
+                page.locator(".btn-batch-edit-item").first.click()
+                page.locator("#atlas-pdf-preview-canvas:not(.hidden)").wait_for(state="visible", timeout=10000)
+                assert page.input_value("#atlas-pdf-category") == "crm", "PDF solo-immagine CRM_SCAN_TEST deve essere riconosciuto come categoria crm."
+                assert page.input_value("#atlas-pdf-manufacturer") == "", "PDF solo-immagine non deve produrre falsi positivi di marca (es. 'testo')."
+                page.locator("#btn-atlas-batch-edit-cancel").click()
+                page.locator("#atlas-batch-list-view").wait_for(state="visible", timeout=5000)
+                page.locator("#form-modal-footer button").first.click()
+                page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
 
                 # C) Ricaricamento della copia rinominata del file appena salvato -> deve essere rilevata via SHA-256!
                 page.set_input_files("#atlas-pdf-file-input", str(batch_dup_same_block))

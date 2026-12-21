@@ -227,8 +227,42 @@ function reconstructLinesFromPdfItems(items) {
             line += textPart;
             prevEnd = it.x + (it.width > 0 ? it.width : textPart.length * 4.5);
         }
-        return line.trim();
+        return repairSplitTokensInPdfLine(line.trim());
     }).filter(Boolean);
+}
+
+// Ripara spezzature tipiche di PDF.js su font con kerning manuale (es. certificati Word/multilingue come Bormac):
+// "3 1 / 0 5 /202 8" -> "31/05/2028", "7 . 00" -> "7.00", "± 0.0 2" -> "± 0.02", ":  2 0205519" -> ":  20205519"
+function repairSplitTokensInPdfLine(line) {
+    if (!line) return '';
+    let s = String(line);
+
+    // Date dd/mm/yyyy con spazi interni alle cifre o intorno alle barre
+    s = s.replace(/\b(\d)\s+(\d)\s*\/\s*(\d)\s*(\d)\s*\/\s*(\d{1,3})\s+(\d{1,3})\b/g, '$1$2/$3$4/$5$6');
+    s = s.replace(/\b(\d{1,2})\s*\/\s*(\d)\s+(\d)\s*\/\s*(\d{1,3})\s+(\d{1,3})\b/g, '$1/$2$3/$4$5');
+    s = s.replace(/\b(\d)\s+(\d)\s*\/\s*(\d{1,2})\s*\/\s*(\d{2,4})\b/g, '$1$2/$3/$4');
+    s = s.replace(/\b(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{1,3})\s+(\d{1,3})\b/g, '$1/$2/$3$4');
+    s = s.replace(/\b(\d{1,2})\s+\/\s*(\d{1,2})\s*\/\s*(\d{4})\b/g, '$1/$2/$3');
+    s = s.replace(/\b(\d{1,2})\s*\/\s*(\d{1,2})\s+\/\s*(\d{4})\b/g, '$1/$2/$3');
+    // Seconda passata per eventuali date con doppio spazio residuo es. "31 / 05 / 2028"
+    s = s.replace(/\b(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})\b/g, '$1/$2/$3');
+
+    // Numeri decimali con spazi attorno al punto o prima della singola cifra finale (es. "7 . 00", "0.0 2", "6.9 8")
+    s = s.replace(/(\d)\s*\.\s*(\d)/g, '$1.$2');
+    s = s.replace(/(\d\.\d)\s(\d)(?=$|\s|[^\d.,/])/g, '$1$2');
+    // Cifre spezzate subito dopo un segno ± o +/- (es. "± 0 .02")
+    s = s.replace(/(±|\+\/-)\s+(\d)/g, '$1 $2');
+
+    // Intero lungo spezzato subito dopo etichetta con ":" (es. ":  2 0205519" -> ":  20205519")
+    s = s.replace(/(:\s+)(\d)\s+(\d{3,})\b/g, '$1$2$3');
+
+    // Ripara alcune spezzature note di singola lettera nelle etichette multilingue
+    s = s.replace(/\bD\s+ate\b/g, 'Date');
+    s = s.replace(/\bLaborator\s+y\b/g, 'Laboratory');
+    s = s.replace(/\bRefere\s+nce\b/g, 'Reference');
+    s = s.replace(/\bdott\s+\.ssa\b/gi, 'dott.ssa');
+
+    return s;
 }
 
 function countPuaCodePoints(str) {
@@ -833,7 +867,8 @@ async function extractTextFromPdfFile(file) {
 // =================================================================================
 
 function detectCertificateCategory(text, fileName = '') {
-    const combined = `${fileName}\n${text || ''}`;
+    const cleanFileName = String(fileName || '').replace(/[_-]+/g, ' ');
+    const combined = `${cleanFileName}\n${text || ''}`;
     const scores = {
         crm: 0,
         pipette: 0,
@@ -1006,6 +1041,7 @@ function extractDatesFromLines(lines) {
 }
 
 const KNOWN_ISSUER_AND_BRAND_PATTERNS = [
+    { label: 'Giorgio Bormac', re: /\b(?:Giorgio\s*Bormac|giorgiobormac\.com|XS\s*Solution)\b/i },
     { label: 'Agilent Technologies', re: /\b(?:Agilent(?:\s+Technologies)?|agilent\.com)\b/i },
     { label: 'Restek', re: /\b(?:Restek|restek\.com)\b/i },
     { label: 'CPAchem', re: /\b(?:CPAchem|cpachem\.com)\b/i },
@@ -1025,9 +1061,6 @@ const KNOWN_ISSUER_AND_BRAND_PATTERNS = [
     { label: 'PanReac AppliChem', re: /\b(?:PanReac\s*AppliChem|AppliChem)\b/i },
     { label: 'Honeywell Fluka', re: /\b(?:Honeywell\s*(?:Fluka|Riedel)|Fluka)\b/i },
     { label: 'High-Purity Standards', re: /\b(?:High-Purity\s*Standards)\b/i },
-    { label: 'NIST', re: /\b(?:NIST\s*SRM|National\s+Institute\s+of\s+Standards)\b/i },
-    { label: 'JRC / ERM', re: /\b(?:European\s+Reference\s+Materials?|IRMM|JRC\s*Geel)\b/i },
-    { label: 'BAM', re: /\b(?:Bundesanstalt\s+f[üu]r\s+Materialforschung|BAM\s*Certified)\b/i },
     { label: 'Trescal', re: /\b(?:Trescal(?:\s*Italia)?)\b/i },
     { label: 'Mettler-Toledo', re: /\b(?:Mettler[\s-]Toledo)\b/i },
     { label: 'Sartorius', re: /\b(?:Sartorius(?:\s*(?:Stedim|Lab|Italia))?)\b/i },
@@ -1038,12 +1071,26 @@ const KNOWN_ISSUER_AND_BRAND_PATTERNS = [
     { label: 'Simco', re: /\b(?:Simco)\b/i }
 ];
 
+// Enti metrologici primari: usati come emittenti solo se non compaiono unicamente in frasi di riferibilità
+const REFERENCE_STANDARD_ISSUER_PATTERNS = [
+    { label: 'NIST', re: /\b(?:NIST\s*SRM|National\s+Institute\s+of\s+Standards)\b/i },
+    { label: 'JRC / ERM', re: /\b(?:European\s+Reference\s+Materials?|IRMM|JRC\s*Geel)\b/i },
+    { label: 'BAM', re: /\b(?:Bundesanstalt\s+f[üu]r\s+Materialforschung|BAM\s*Certified)\b/i }
+];
+
 function detectKnownIssuerOrBrand(text) {
     if (!text) return '';
     const latMatch = text.match(/\b(Centro\s+LAT\s*\d+[^\n,]{0,40}|SIT\s*\d+)\b/i);
     if (latMatch) return latMatch[1].trim();
     for (const item of KNOWN_ISSUER_AND_BRAND_PATTERNS) {
         if (item.re.test(text)) return item.label;
+    }
+    // Esclude le righe che descrivono solo riferibilità metrologica (es. "referable to NIST", "traceable to NIST")
+    const nonTraceabilityLines = String(text).split(/\r?\n/).filter(l =>
+        !/(?:referable\s+to|traceable\s+(?:to|through)|riferibil[ei]|confronti\s+agli|grundlage\s+der|patrones\s+(?:de|NIST)|standard\s+reference\s+material)/i.test(l)
+    ).join('\n');
+    for (const item of REFERENCE_STANDARD_ISSUER_PATTERNS) {
+        if (item.re.test(nonTraceabilityLines)) return item.label;
     }
     return '';
 }
@@ -1071,11 +1118,11 @@ function extractCommonCertificateMetadata(text, lines, fileName = '', category =
     }
 
     let code = extractLabeledValue(lines, [
-        /(?:codice\s*interno|id\s*interno|identificativo(?:\s*interno)?|codice\s*strumento|id\s*(?:strumento|pipetta|bilancia)|asset\s*id|tag\s*id|codice\s*prodotto|cod\.?\s*art\.?|product\s*(?:code|number|no\.?)|catalog(?:ue)?\s*(?:no\.?|number|#)|cat\.?\s*no\.?|part\s*(?:no\.?|number))\s*[:\-–]\s*([A-Za-z0-9/_.\-]{2,45})/i
+        /(?:codice\s*interno|id\s*interno|identificativo(?:\s*interno)?|codice\s*strumento|id\s*(?:strumento|pipetta|bilancia)|asset\s*id|tag\s*id|codice\s*prodotto|cod\.?\s*art\.?|product\s*(?:code|number|no\.?)|catalog(?:ue)?\s*(?:no\.?|number|#)|cat\.?\s*no\.?|part\s*(?:no\.?|number))(?:\s*\/[^:]{1,80})?\s*[:\-–]\s*([A-Za-z0-9_.\-]{2,45})/i
     ], 45);
 
     let serialOrLot = extractLabeledValue(lines, [
-        /(?:n\.?\s*(?:di\s*)?serie|matricola|serial\s*(?:no\.?|number|#)|s\/n|lotto(?:\s*n\.?)?|lot\s*(?:no\.?|number|#)?|batch\s*(?:no\.?|number|#)?)\s*[:\-–]\s*([A-Za-z0-9/_.\-]{2,45})/i
+        /(?:n\.?\s*(?:di\s*)?serie|matricola|serial\s*(?:no\.?|number|#)|s\/n|lotto(?:\s*n\.?)?|lot\s*(?:no\.?|number|#)?|batch\s*(?:no\.?|number|#)?)(?:\s*\/[^:]{1,80})?\s*[:\-–]\s*([A-Za-z0-9/_.\-]{2,45})/i
     ], 45);
 
     let manufacturer = extractLabeledValue(lines, [
@@ -1085,9 +1132,9 @@ function extractCommonCertificateMetadata(text, lines, fileName = '', category =
     if (!manufacturer) {
         manufacturer = detectKnownIssuerOrBrand(text);
     }
-    if (!manufacturer) {
-        const brandRe = /\b(Hanna\s*Instruments|Testo|Fluke|VWR|Thermo\s*Scientific|Duran|Hirschmann|Kern|Ohaus|Gibertini)\b/i;
-        const bm = text.match(brandRe);
+    if (!manufacturer && text && !/\btesto selezionabile\b/i.test(text)) {
+        const brandRe = /\b(Hanna\s*Instruments|Fluke|VWR|Thermo\s*Scientific|Duran|Hirschmann|Kern|Ohaus|Gibertini)\b/i;
+        const bm = text.match(brandRe) || text.match(/\b(Testo)\b/);
         if (bm) manufacturer = bm[1].trim();
     }
 
@@ -1102,8 +1149,18 @@ function extractCommonCertificateMetadata(text, lines, fileName = '', category =
     ], 60);
 
     let name = extractLabeledValue(lines, [
-        /(?:oggetto\s*(?:della\s*taratura)?|descrizione(?:\s*strumento|\s*prodotto)?|strumento|denominazione|product\s*name|material\s*name|instrument\s*description|item\s*calibrated|description)\s*[:\-–]\s*([^\n]{3,110})/i
+        /(?:oggetto\s*(?:della\s*taratura)?|descrizione(?:\s*strumento|\s*prodotto)?|strumento|denominazione|product\s*name|material\s*name|instrument\s*description|item\s*calibrated|description)(?:\s*\/[^:]{1,80})?\s*[:\-–]\s*([^\n]{3,110})/i
     ], 110);
+
+    // Per soluzioni tampone pH e certificati senza etichetta "Description:", usa il titolo evidente nelle prime righe
+    if (!name && category === 'crm') {
+        const titleLine = lines.slice(0, 10).find(l =>
+            /\b(?:buffer\s*solution|soluzione\s*tampone|certified\s*reference\s*material\s*[-–]|standard\s*solution)\b/i.test(l)
+            && !/^soluzione\s*tampone\s*\//i.test(l)
+            && l.length <= 90
+        );
+        if (titleLine) name = titleLine.trim();
+    }
 
     // Se manca il codice, usa la matricola/lotto oppure un codice pulito dal nome del file
     if (!code && serialOrLot) {
@@ -1168,6 +1225,7 @@ function normalizeCrmUnit(rawUnit) {
     if (/^(?:µ|μ|u)g\/m[l1k]$/i.test(u)) return 'µg/mL';
     if (/^mg\/m[l1k]$/i.test(u)) return 'mg/mL';
     if (/^ng\/m[l1k]$/i.test(u)) return 'ng/mL';
+    if (/^pH$/i.test(u)) return 'pH';
     return 'Altro';
 }
 
@@ -1435,10 +1493,12 @@ function extractCrmMetrology(text, lines) {
 
     // 2. Fallback singolo componente se nessuna riga tabellare è stata trovata
     const numPat = '(\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?)';
-    const unitGroup = '(mg\\/L|µg\\/L|μg\\/L|ug\\/L|g\\/L|mg\\/kg|µg\\/m[l1k]|μg\\/m[l1k]|ug\\/m[l1k]|mg\\/m[l1k]|ng\\/m[l1k]|%|ppm|ppb)';
+    const unitGroup = '(mg\\/L|µg\\/L|μg\\/L|ug\\/L|g\\/L|mg\\/kg|µg\\/m[l1k]|μg\\/m[l1k]|ug\\/m[l1k]|mg\\/m[l1k]|ng\\/m[l1k]|pH|%|ppm|ppb)';
     const pairRe = new RegExp(`${numPat}\\s*(?:±|\\+\\/-|\\+-)\\s*${numPat}\\s*${unitGroup}`, 'i');
-    const priorityLines = lines.filter(l => /(?:certificat|concentraz|valore|value|conc\.?|titolo|purity|purezza|assay|standard)/i.test(l));
+    const priorityLines = lines.filter(l => /(?:certificat|concentraz|valore|value|conc\.?|titolo|purity|purezza|assay|standard|actual)/i.test(l));
     const searchOrder = [...priorityLines, ...lines];
+
+    const looksLikePhBuffer = /\b(?:buffer\s*solution|soluzione\s*tampone|pufferl[öo]sung)\b.*\bpH\b|\bpH\s+\d+(?:[.,]\d+)?\s*[–\-]\s*\d+(?:[.,]\d+)?/i.test(text);
 
     if (nominalValue === null) {
         for (const line of searchOrder) {
@@ -1466,19 +1526,20 @@ function extractCrmMetrology(text, lines) {
     }
 
     if (nominalValue === null) {
-        const valRe = new RegExp(`(?:valore\\s*certificato|concentrazione\\s*certificata|certified\\s*(?:value|concentration)|valore\\s*nominale|nominal\\s*(?:value|concentration))\\s*[:\\-–]?\\s*${numPat}\\s*${unitGroup}?`, 'i');
+        const valRe = new RegExp(`(?:valore\\s*certificato|concentrazione\\s*certificata|certified\\s*(?:value|concentration)|valore\\s*nominale|nominal\\s*(?:value|concentration)|actual\\s*value|valore\\s*riscontrato)(?:\\s*\\/[^:]{1,80})?\\s*[:\\-–]?\\s*${numPat}\\s*${unitGroup}?`, 'i');
         for (const line of lines) {
             const m = line.match(valRe);
             if (m) {
                 nominalValue = parseLocaleFloat(m[1]);
                 if (m[2]) unit = normalizeCrmUnit(m[2]);
+                else if (looksLikePhBuffer) unit = 'pH';
                 break;
             }
         }
     }
 
     if (uncertainty === null) {
-        const uncRe = new RegExp(`(?:incertezza(?:\\s*estesa)?|expanded\\s*uncertainty|uncertainty)\\s*[:\\-–]?\\s*(?:±|\\+\\/-)?\\s*${numPat}\\s*${unitGroup}?`, 'i');
+        const uncRe = new RegExp(`(?:incertezza(?:\\s*estesa)?|expanded\\s*uncertainty|uncertainty|accuracy|accuratezza)(?:\\s*\\/[^:]{1,80})?\\s*[:\\-–]?\\s*(?:±|\\+\\/-)?\\s*${numPat}\\s*${unitGroup}?`, 'i');
         for (const line of lines) {
             const m = line.match(uncRe);
             if (m) {
@@ -1491,6 +1552,10 @@ function extractCrmMetrology(text, lines) {
                 break;
             }
         }
+    }
+
+    if (nominalValue !== null && looksLikePhBuffer && unit === 'mg/L') {
+        unit = 'pH';
     }
 
     // 3. Matrice / Solvente
