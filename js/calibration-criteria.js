@@ -50,7 +50,6 @@ const ACCEPTABILITY_SOURCE_TEMPLATES = [
     'UNI EN ISO 10012 + ILAC-G8:09/2019 (EMA = 1/2 tolleranza del metodo di prova)',
     'UNI EN ISO 10012 + ILAC-G8:09/2019 (EMA = 1/3 tolleranza del metodo di prova)',
     'Budget di incertezza del metodo — Linee Guida SNPA 34/2021 / Eurachem (frazione trascurabile)',
-    'EURAMET cg-18 + USP <41> (U_gl(W_op)/W_op ≤ 0,10% alla pesata operativa)',
     'EURAMET cg-18 + idoneità gravimetrica di metodo (es. SST)',
     'UNI EN ISO 8655-2:2022 (limiti errore sistematico e casuale pipette)',
     'UNI EN ISO 1042 / ISO 4788 / ISO 648 (vetreria volumetrica Classe A)',
@@ -59,19 +58,6 @@ const ACCEPTABILITY_SOURCE_TEMPLATES = [
 ];
 
 const DEFAULT_ATLAS_CRITERIA_PROFILES = [
-    {
-        id: 'prof-bal-usp41',
-        category: 'balance',
-        name: 'Bilancia Analitica critica (USP <41> / EURAMET cg-18)',
-        sourceRef: 'EURAMET cg-18 + USP <41> (U_gl(W_op)/W_op ≤ 0,10% alla pesata operativa)',
-        params: {
-            minOpWeight: 0.05,
-            maxRelUncertaintyPercent: 0.10,
-            maxErrorPlusU_mg: null,
-            maxAlpha_mg: null,
-            maxBeta: null
-        }
-    },
     {
         id: 'prof-bal-sst',
         category: 'balance',
