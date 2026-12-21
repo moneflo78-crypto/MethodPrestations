@@ -645,8 +645,11 @@ def run_checks() -> int:
             page.click("#btn-atlas-criteria-manager")
             page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
             crit_mgr_text = page.locator("#form-modal-body").inner_text()
-            assert "SNPA 34/2021" in crit_mgr_text and "ISO 8655-2:2022" in crit_mgr_text and "USP <41>" in crit_mgr_text, (
+            assert "SNPA 34/2021" in crit_mgr_text and "ISO 8655-2:2022" in crit_mgr_text and "EURAMET cg-18" in crit_mgr_text, (
                 "Profili ufficiali predefiniti mancanti nel Catalogo Criteri di Accettabilità."
+            )
+            assert "USP <41>" not in crit_mgr_text, (
+                "Il profilo rimosso USP <41> non deve più comparire nel Catalogo Criteri di Accettabilità."
             )
             page.locator("#form-modal-footer").get_by_role("button", name="Chiudi", exact=True).click()
             page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
@@ -699,14 +702,14 @@ def run_checks() -> int:
             page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
             assert "Accettabilità: Con riserva" in page.locator("#atlas-assets-table tr", has_text="TERM-01").first.inner_text()
 
-            # 7p. Verifica Accettabilità ROSSA (NON CONFORME) su Bilancia USP <41> e verifica ISO 8655-2:2022 Pipetta
+            # 7p. Verifica Accettabilità ROSSA (NON CONFORME) su Bilancia (profilo Gravimetria SST) e verifica ISO 8655-2:2022 Pipetta
             bal_row_t4 = page.locator("#atlas-assets-table tr", has_text="Bilancia_Analitica").first
             bal_row_t4.locator("button[data-atlas-action='verify-cert']").click()
             page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
-            page.select_option("#acc-profile-select", "prof-bal-usp41")
+            page.select_option("#acc-profile-select", "prof-bal-sst")
             fail_text = page.locator("#acc-eval-preview").inner_text()
             assert "NON CONFORME" in fail_text.upper(), (
-                f"Atteso esito NON CONFORME su Bilancia_Analitica con USP <41> (0.54% > 0.10%), trovato: {fail_text[:300]}"
+                f"Atteso esito NON CONFORME su Bilancia_Analitica con profilo Gravimetria SST (U_gl/W_op > 0.50%), trovato: {fail_text[:300]}"
             )
             page.get_by_role("button", name="Annulla").click()
             page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
