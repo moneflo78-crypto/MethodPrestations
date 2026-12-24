@@ -90,19 +90,63 @@ function renderMethods() {
     const tableBody = document.getElementById('methods-library-table');
     if (!tableBody) return;
 
+    const scopeShort = {
+        entrambe: 'Sott. + Scarico',
+        acque_sotterranee: 'Acque Sotterranee',
+        acque_scarico: 'Acque Scarico',
+        altro: 'Altra matrice'
+    };
+
     tableBody.innerHTML = Object.entries(appState.libraries.methods)
-        .map(([id, item]) => `
+        .map(([id, item]) => {
+            const perf = typeof getMethodPerformance === 'function' ? getMethodPerformance(id, item) : (item.performance || {});
+            const budget = typeof evaluateMethodBudgetCorrelation === 'function' ? evaluateMethodBudgetCorrelation(id, item) : null;
+            const stdHtml = perf.standardRef
+                ? `<div class="text-xs text-gray-500 mt-0.5">${escapeHtml(perf.standardRef)}</div>`
+                : '';
+            const scopeLbl = scopeShort[perf.pmcScope] || 'PMC';
+            const loqTxt = Number.isFinite(perf.loqMax)
+                ? `${perf.loqMax} ${escapeHtml(perf.limitUnit || '')}`
+                : '<span class="text-gray-400">n.d.</span>';
+            let targetTxt = '<span class="text-gray-400">n.d.</span>';
+            if (Number.isFinite(perf.uTargetSnpaPerc) && perf.uTargetSnpaPerc > 0) {
+                targetTxt = `<span class="font-semibold text-indigo-900">${(2 * perf.uTargetSnpaPerc).toFixed(0)}%</span> <span class="text-xs text-gray-500">(u=${perf.uTargetSnpaPerc}%)</span>`;
+            } else if (Number.isFinite(perf.uTargetAbsPh) && perf.uTargetAbsPh > 0) {
+                targetTxt = `<span class="font-semibold text-indigo-900">&plusmn;${(2 * perf.uTargetAbsPh).toFixed(2)} pH</span>`;
+            }
+
+            let budgetBadge = '<span class="text-xs text-gray-400">-</span>';
+            if (budget) {
+                if (budget.status === 'critical') {
+                    budgetBadge = `<span class="inline-block px-2 py-0.5 text-xs font-semibold rounded-full bg-red-100 text-red-800" title="${escapeHtml(budget.statusLabel)}">&#128308; Fuori budget</span>`;
+                } else if (budget.status === 'warning') {
+                    budgetBadge = `<span class="inline-block px-2 py-0.5 text-xs font-semibold rounded-full bg-amber-100 text-amber-900" title="${escapeHtml(budget.statusLabel)}">&#128993; Verifica</span>`;
+                } else {
+                    budgetBadge = `<span class="inline-block px-2 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800" title="${escapeHtml(budget.statusLabel)}">&#128994; Coerente</span>`;
+                }
+            }
+
+            return `
         <tr class="border-b hover:bg-gray-50">
-            <td class="p-3 font-mono">${id}</td>
-            <td class="p-3">${item.name}</td>
+            <td class="p-3 font-mono text-xs">${escapeHtml(id)}</td>
+            <td class="p-3">
+                <div class="font-medium text-gray-900">${escapeHtml(item.name)}</div>
+                ${stdHtml}
+            </td>
+            <td class="p-3 text-xs text-center whitespace-nowrap"><span class="px-2 py-0.5 rounded bg-gray-100 text-gray-700 font-medium">${escapeHtml(scopeLbl)}</span></td>
+            <td class="p-3 font-mono text-xs text-center whitespace-nowrap">${loqTxt}</td>
+            <td class="p-3 font-mono text-xs text-center whitespace-nowrap">${targetTxt}</td>
             <td class="p-3 font-mono text-center">${item.u_rif_perc}</td>
             <td class="p-3 font-mono text-center">${item.u_icv_perc}</td>
             <td class="p-3 font-mono text-center">${item.cv_perc}</td>
-            <td class="p-3 space-x-2 whitespace-nowrap">
-                <button data-library="methods" data-name="${id}" class="btn-edit-library-item text-xs bg-yellow-100 text-yellow-800 font-semibold py-1 px-2 rounded-md hover:bg-yellow-200">Modifica</button>
-                <button data-library="methods" data-name="${id}" class="btn-remove-library-item text-xs bg-red-100 text-red-800 font-semibold py-1 px-2 rounded-md hover:bg-red-200">Rimuovi</button>
+            <td class="p-3 text-center whitespace-nowrap">${budgetBadge}</td>
+            <td class="p-3 space-x-1 whitespace-nowrap">
+                <button data-library="methods" data-name="${escapeHtml(id)}" class="btn-method-budget text-xs bg-indigo-100 text-indigo-800 font-semibold py-1 px-2 rounded-md hover:bg-indigo-200">Budget &amp; Criteri</button>
+                <button data-library="methods" data-name="${escapeHtml(id)}" class="btn-edit-library-item text-xs bg-yellow-100 text-yellow-800 font-semibold py-1 px-2 rounded-md hover:bg-yellow-200">Modifica</button>
+                <button data-library="methods" data-name="${escapeHtml(id)}" class="btn-remove-library-item text-xs bg-red-100 text-red-800 font-semibold py-1 px-2 rounded-md hover:bg-red-200">Rimuovi</button>
             </td>
-        </tr>`)
+        </tr>`;
+        })
         .join('');
 }
 
@@ -1818,6 +1862,33 @@ function renderProjectInfo() {
         }
         methodSelect.appendChild(option);
     }
+
+    const summaryBox = document.getElementById('project-method-criteria-summary');
+    if (summaryBox) {
+        const selId = appState.project.method;
+        const selMethod = selId ? appState.libraries.methods[selId] : null;
+        if (!selMethod || typeof evaluateMethodBudgetCorrelation !== 'function') {
+            summaryBox.innerHTML = '';
+            summaryBox.classList.add('hidden');
+        } else {
+            const b = evaluateMethodBudgetCorrelation(selId, selMethod);
+            const p = b.perf;
+            const scopeLbl = METHOD_PMC_SCOPES?.[p.pmcScope] || 'PMC';
+            const targetTxt = b.hasTargetPerc
+                ? `u_SNPA = ${p.uTargetSnpaPerc}% (U k=2 = ${(2 * p.uTargetSnpaPerc).toFixed(0)}%)`
+                : (b.hasTargetAbsPh ? `U max pH = ±${(2 * p.uTargetAbsPh).toFixed(2)}` : 'Target SNPA n.d.');
+            const vlTxt = p.refLegalLimit !== null ? `VL ref: ${p.refLegalLimit} ${p.limitUnit}` : 'VL ref: n.d.';
+            const loqTxt = p.loqMax !== null ? `LOQ max: ${p.loqMax} ${p.limitUnit}` : 'LOQ max: n.d.';
+            summaryBox.innerHTML = `
+                <div class="p-2.5 rounded-md border border-indigo-200 bg-indigo-50 text-xs text-indigo-950 space-y-1">
+                    <div class="font-semibold">${escapeHtml(p.standardRef || selMethod.name)} · <span class="font-normal">${escapeHtml(scopeLbl)}</span></div>
+                    <div class="font-mono">${escapeHtml(vlTxt)} · ${escapeHtml(loqTxt)} · ${escapeHtml(targetTxt)}</div>
+                    <div class="text-indigo-800">${escapeHtml(b.statusLabel)}${b.hasTargetPerc ? ` · Margine prep. u_prep ≤ ${b.uPrepMarginK1.toFixed(2)}% (U k=2 ≤ ${b.UPrepMarginK2.toFixed(2)}%)` : ''}</div>
+                </div>
+            `;
+            summaryBox.classList.remove('hidden');
+        }
+    }
 }
 
 function renderExpandedUncertainty() {
@@ -1866,8 +1937,9 @@ function renderExpandedUncertainty() {
         content += `</div>`;
 
         // --- 2. Calcolo e rendering Incertezza Massima Garantita (se attiva) ---
+        let guaranteedResult = null;
         if (appState.ui.showGuaranteedUncertainty) {
-            const guaranteedResult = calculateGuaranteedExpandedUncertainty(sample.id, appState);
+            guaranteedResult = calculateGuaranteedExpandedUncertainty(sample.id, appState);
             content += `<div class="bg-white p-5 rounded-lg shadow-md border-l-4 ${guaranteedResult.error ? 'border-red-500' : 'border-blue-500'} mb-6">`;
             content += `<h4 class="text-lg font-bold ${guaranteedResult.error ? 'text-red-700' : 'text-blue-900'} mb-4">${sample.name} - Incertezza Massima Garantita (da criteri)</h4>`;
 
@@ -1889,6 +1961,23 @@ function renderExpandedUncertainty() {
                     </div>`;
             }
             content += `</div>`;
+        }
+
+        // --- 3. Verifica Criteri Generali del Metodo & Congruenza SNPA 34/2021 ---
+        if (appState.project.method && typeof evaluateMethodSampleAcceptability === 'function' && typeof renderMethodSampleEvaluationHTML === 'function') {
+            const methodId = appState.project.method;
+            const methodObj = appState.libraries.methods[methodId];
+            const evalRes = evaluateMethodSampleAcceptability({
+                sample,
+                result: appState.results[sample.id],
+                standardUncResult: standardResult,
+                guaranteedUncResult: guaranteedResult,
+                methodId,
+                method: methodObj
+            });
+            if (evalRes) {
+                content += renderMethodSampleEvaluationHTML(evalRes);
+            }
         }
     });
 
@@ -2065,6 +2154,11 @@ function renderSamplesAndResults() {
                             </select>
                         </div>
                          ${sample.mode === 'sst' ? '<p class="text-xs text-gray-500 mt-1">Per SST, l\'unità è fissa a mg/L.</p>' : ''}
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-gray-600 mb-1" title="Opzionale: consente di verificare LOQ ≤ 30% VL rispetto ai criteri del metodo">LOQ del Metodo (${sample.mode === 'sst' ? 'mg/L' : escapeHtml(sample.unit || 'µg/L')}, opz.)</label>
+                        <input data-sample-id="${sample.id}" data-field="loqValue" type="number" step="any" class="w-full p-2 border border-gray-300 rounded-md text-sm" placeholder="Opzionale (verifica sensibilità)" value="${sample.loqValue !== null && sample.loqValue !== undefined ? sample.loqValue : ''}">
                     </div>
 
                     ${sample.mode === 'sst' ? `

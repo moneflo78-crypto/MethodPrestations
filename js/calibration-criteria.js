@@ -1191,7 +1191,21 @@ function bindCrmProfileParamsEvents(paramsWrap) {
                 const srcTxt = selected.length === 1
                     ? `da metodo: ${escapeHtml(strictest.name)}`
                     : `metodo più severo: ${escapeHtml(strictest.name)} tra ${selected.length} metodi`;
-                previewEl.innerHTML = `Limite automatico applicato: <strong>≤ ${strictest.uRif}%</strong> (k=2 · ${srcTxt})`;
+                let budgetHint = '';
+                const strictestMethod = getMethodsLibraryMapSafe()?.[strictest.id];
+                if (typeof evaluateMethodBudgetCorrelation === 'function' && strictestMethod) {
+                    const bEval = evaluateMethodBudgetCorrelation(strictest.id, strictestMethod);
+                    if (bEval?.hasTargetPerc && bEval.thresholds) {
+                        const th = bEval.thresholds;
+                        const statusNote = (strictest.uRif / 2) <= th.uNegligibleK1
+                            ? 'trascurabile (&le; 1/5 u_target)'
+                            : ((strictest.uRif / 2) <= th.uUpperK1
+                                ? 'entro limite secondario (&le; 1/3 u_target)'
+                                : 'attenzione: oltre 1/3 u_target');
+                        budgetHint = `<div class="mt-1 text-[11px] text-indigo-800">Correlazione Budget (u_SNPA = ${th.uTargetK1.toFixed(1)}%): soglia trascurabile &le; ${th.UNegligibleK2.toFixed(2)}% &middot; limite 1/3 &le; ${th.UUpperK2.toFixed(2)}% (k=2) &rarr; <em>${statusNote}</em></div>`;
+                    }
+                }
+                previewEl.innerHTML = `Limite automatico applicato: <strong>&le; ${strictest.uRif}%</strong> (k=2 &middot; ${srcTxt})${budgetHint}`;
             }
         } else {
             const val = parseFloat(String(urelInput?.value || '').replace(',', '.'));
