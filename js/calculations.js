@@ -17,6 +17,7 @@ function actionAddSample() {
         rawData: '',
         sstData: [], // Array of { id, m1, m0 }
         expectedValue: null,
+        loqValue: null,
         unit: 'µg/L',
         balanceId: defaultBalanceId,
         glasswareId: defaultGlasswareId
@@ -42,7 +43,7 @@ function actionUpdateSample(sampleId, field, value) {
     const sample = appState.samples.find(s => s.id === sampleId);
     if (sample) {
         // Convert numeric fields
-        if (field === 'expectedValue') {
+        if (field === 'expectedValue' || field === 'loqValue') {
             sample[field] = value === '' ? null : parseFloat(value);
         } else if (field === 'mode') {
             sample.mode = value;

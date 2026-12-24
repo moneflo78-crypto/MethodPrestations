@@ -227,6 +227,10 @@ function main() {
             else if (library === 'pipettes') actionDuplicatePipette(name);
             else if (library === 'balances') actionDuplicateBalance(name);
             // La duplicazione per i metodi non è implementata in quanto meno critica, si può aggiungere in futuro se necessario.
+        } else if (button.classList.contains('btn-method-budget')) {
+            if (typeof openMethodBudgetAnalysisModal === 'function') {
+                openMethodBudgetAnalysisModal(name);
+            }
         }
     });
 

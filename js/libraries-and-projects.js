@@ -755,35 +755,244 @@ async function actionAddPipette() {
 }
 
 // --- AZIONI PER LA LIBRERIA METODI ---
+function buildMethodPerformanceFormHTML(perf) {
+    const p = perf || (typeof createEmptyMethodPerformance === 'function' ? createEmptyMethodPerformance() : {});
+    const scopeOptions = typeof METHOD_PMC_SCOPES !== 'undefined'
+        ? Object.entries(METHOD_PMC_SCOPES).map(([k, lbl]) => `<option value="${k}" ${p.pmcScope === k ? 'selected' : ''}>${escapeHtml(lbl)}</option>`).join('')
+        : '<option value="entrambe">Acque sotterranee e di scarico (PMC)</option>';
+    const tierOptions = typeof METHOD_CRITERIA_TIERS !== 'undefined'
+        ? Object.entries(METHOD_CRITERIA_TIERS).map(([k, obj]) => `<option value="${k}" ${p.sourceTier === k ? 'selected' : ''}>${escapeHtml(obj.label)}</option>`).join('')
+        : '<option value="tier_2_extension">Livello 2 · Estensione SNPA 34/2021</option>';
+
+    return `
+        <div class="pt-4 border-t space-y-3 bg-indigo-50/50 p-3 rounded-lg border border-indigo-200">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h4 class="text-xs font-bold text-indigo-900 uppercase tracking-wide">Criteri Generali del Metodo (PMC, Norma &amp; SNPA 34/2021)</h4>
+                <div class="flex gap-2">
+                    <button type="button" id="btn-method-calc-loq30" class="text-xs bg-indigo-100 text-indigo-800 font-semibold py-1 px-2 rounded hover:bg-indigo-200">LOQ max = 30% VL</button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                    <label for="form-field-perf-std" class="block text-xs font-medium text-gray-700">Norma / Metodo Ufficiale di Riferimento</label>
+                    <input type="text" id="form-field-perf-std" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${escapeHtml(p.standardRef || '')}" placeholder="Es: APAT CNR IRSA 4020 / EPA 6020B">
+                </div>
+                <div>
+                    <label for="form-field-perf-scope" class="block text-xs font-medium text-gray-700">Matrice PMC</label>
+                    <select id="form-field-perf-scope" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white">${scopeOptions}</select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div class="md:col-span-2">
+                    <label for="form-field-perf-tier" class="block text-xs font-medium text-gray-700">Origine Gerarchica Criteri (SNPA 34/2021)</label>
+                    <select id="form-field-perf-tier" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white">${tierOptions}</select>
+                </div>
+                <div>
+                    <label for="form-field-perf-unit" class="block text-xs font-medium text-gray-700">Unità di Riferimento</label>
+                    <input type="text" id="form-field-perf-unit" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${escapeHtml(p.limitUnit || 'µg/L')}" placeholder="µg/L, mg/L, pH">
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div>
+                    <label for="form-field-perf-vl" class="block text-xs font-medium text-gray-700">VL Legge Riferimento</label>
+                    <input type="number" step="any" id="form-field-perf-vl" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${p.refLegalLimit ?? ''}" placeholder="Es: 5.0">
+                </div>
+                <div>
+                    <label for="form-field-perf-loq-max" class="block text-xs font-medium text-gray-700">LOQ max ammesso</label>
+                    <input type="number" step="any" id="form-field-perf-loq-max" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${p.loqMax ?? ''}" placeholder="≤ 30% VL">
+                </div>
+                <div>
+                    <label for="form-field-perf-lod-max" class="block text-xs font-medium text-gray-700">LOD max (opz.)</label>
+                    <input type="number" step="any" id="form-field-perf-lod-max" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${p.lodMax ?? ''}" placeholder="Opzionale">
+                </div>
+                <div>
+                    <label for="form-field-perf-cv-max" class="block text-xs font-medium text-gray-700">CV% max prestazionale</label>
+                    <input type="number" step="any" id="form-field-perf-cv-max" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${p.cvMax ?? ''}" placeholder="Es: 10">
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div>
+                    <label for="form-field-perf-range-min" class="block text-xs font-medium text-gray-700">Range Min</label>
+                    <input type="number" step="any" id="form-field-perf-range-min" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${p.rangeMin ?? ''}" placeholder="Min">
+                </div>
+                <div>
+                    <label for="form-field-perf-range-max" class="block text-xs font-medium text-gray-700">Range Max</label>
+                    <input type="number" step="any" id="form-field-perf-range-max" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${p.rangeMax ?? ''}" placeholder="Max">
+                </div>
+                <div>
+                    <label for="form-field-perf-rec-min" class="block text-xs font-medium text-gray-700">Recupero Min (%)</label>
+                    <input type="number" step="any" id="form-field-perf-rec-min" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${p.recoveryMin ?? ''}" placeholder="Es: 80">
+                </div>
+                <div>
+                    <label for="form-field-perf-rec-max" class="block text-xs font-medium text-gray-700">Recupero Max (%)</label>
+                    <input type="number" step="any" id="form-field-perf-rec-max" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${p.recoveryMax ?? ''}" placeholder="Es: 120">
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                    <label for="form-field-perf-usnpa" class="block text-xs font-medium text-gray-700" title="Incertezza tipo di riferimento SNPA 34/2021 o normativa a k=1 (U target k=2 = 2 × u_SNPA)">u_SNPA / u_target (% a k=1)</label>
+                    <input type="number" step="any" id="form-field-perf-usnpa" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${p.uTargetSnpaPerc ?? ''}" placeholder="Es: 15 (→ U k=2 = 30%)">
+                </div>
+                <div>
+                    <label for="form-field-perf-uphas" class="block text-xs font-medium text-gray-700" title="Solo per misure assolute come pH (es. 0.10 unità pH a k=1 → ±0.20 a k=2)">u_target Assoluta pH (k=1, opz.)</label>
+                    <input type="number" step="any" id="form-field-perf-uphas" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${p.uTargetAbsPh ?? ''}" placeholder="Es: 0.10 per pH">
+                </div>
+            </div>
+
+            <div>
+                <label for="form-field-perf-note" class="block text-xs font-medium text-gray-700">Note normative / stato validazione</label>
+                <input type="text" id="form-field-perf-note" class="mt-1 w-full p-2 border border-gray-300 rounded-md text-sm bg-white" value="${escapeHtml(p.snpaNote || '')}" placeholder="Riferimenti tabelle SNPA, estensioni o note di laboratorio">
+            </div>
+
+            <div id="method-budget-live-preview" class="p-2.5 bg-white border border-indigo-200 rounded text-xs text-indigo-950"></div>
+        </div>
+    `;
+}
+
+function readMethodPerformanceFromForm(modalBody, methodId) {
+    const valOrNull = (sel) => {
+        const raw = modalBody.querySelector(sel)?.value ?? '';
+        if (String(raw).trim() === '') return null;
+        const n = parseFloat(String(raw).replace(',', '.'));
+        return Number.isFinite(n) ? n : NaN;
+    };
+
+    const refLegalLimit = valOrNull('#form-field-perf-vl');
+    const loqMax = valOrNull('#form-field-perf-loq-max');
+    const lodMax = valOrNull('#form-field-perf-lod-max');
+    const cvMax = valOrNull('#form-field-perf-cv-max');
+    const rangeMin = valOrNull('#form-field-perf-range-min');
+    const rangeMax = valOrNull('#form-field-perf-range-max');
+    const recoveryMin = valOrNull('#form-field-perf-rec-min');
+    const recoveryMax = valOrNull('#form-field-perf-rec-max');
+    const uTargetSnpaPerc = valOrNull('#form-field-perf-usnpa');
+    const uTargetAbsPh = valOrNull('#form-field-perf-uphas');
+
+    const numericFields = [refLegalLimit, loqMax, lodMax, cvMax, rangeMin, rangeMax, recoveryMin, recoveryMax, uTargetSnpaPerc, uTargetAbsPh];
+    if (numericFields.some(v => Number.isNaN(v))) {
+        return { error: 'Controlla i campi numerici prestazionali: rimuovi eventuali caratteri non validi.' };
+    }
+
+    const rawPerf = {
+        standardRef: modalBody.querySelector('#form-field-perf-std')?.value?.trim() || '',
+        pmcScope: modalBody.querySelector('#form-field-perf-scope')?.value || 'entrambe',
+        sourceTier: modalBody.querySelector('#form-field-perf-tier')?.value || 'tier_3_method',
+        limitUnit: modalBody.querySelector('#form-field-perf-unit')?.value?.trim() || 'µg/L',
+        refLegalLimit,
+        loqMax,
+        lodMax,
+        cvMax,
+        rangeMin,
+        rangeMax,
+        recoveryMin,
+        recoveryMax,
+        uTargetSnpaPerc,
+        uTargetAbsPh,
+        snpaNote: modalBody.querySelector('#form-field-perf-note')?.value?.trim() || ''
+    };
+
+    return {
+        performance: typeof normalizeMethodPerformancePayload === 'function'
+            ? normalizeMethodPerformancePayload(rawPerf, methodId)
+            : rawPerf
+    };
+}
+
+function bindMethodModalPerformanceEvents(modalBody) {
+    if (!modalBody) return;
+    const vlEl = modalBody.querySelector('#form-field-perf-vl');
+    const loqEl = modalBody.querySelector('#form-field-perf-loq-max');
+    const calcLoqBtn = modalBody.querySelector('#btn-method-calc-loq30');
+    const previewEl = modalBody.querySelector('#method-budget-live-preview');
+
+    const updateLiveBudgetPreview = () => {
+        if (!previewEl) return;
+        const uSnpa = parseFloat(String(modalBody.querySelector('#form-field-perf-usnpa')?.value || '').replace(',', '.'));
+        const uRif = parseFloat(String(modalBody.querySelector('#form-field-u-rif')?.value || '').replace(',', '.')) || 0;
+        const uIcv = parseFloat(String(modalBody.querySelector('#form-field-u-icv')?.value || '').replace(',', '.')) || 0;
+        const cv = parseFloat(String(modalBody.querySelector('#form-field-cv')?.value || '').replace(',', '.')) || 0;
+
+        if (!Number.isFinite(uSnpa) || uSnpa <= 0) {
+            previewEl.innerHTML = 'Inserisci <code>u_SNPA / u_target (%)</code> per vedere le soglie derivate del budget (1/5 trascurabile, 1/3 limite secondario, margine preparazione).';
+            return;
+        }
+        const th = typeof computeBudgetThresholdsFromTargetU === 'function' ? computeBudgetThresholdsFromTargetU(uSnpa) : null;
+        if (!th) return;
+        const uBase = Math.hypot(cv, uIcv / Math.sqrt(3), uRif / 2);
+        const diffSq = th.uTargetK1 * th.uTargetK1 - uBase * uBase;
+        const uPrepMax = diffSq > 0 ? Math.sqrt(diffSq) : 0;
+        const statusTxt = diffSq > 0
+            ? `<span class="text-emerald-700 font-semibold">Margine preparazione residuo: u_prep ≤ ${uPrepMax.toFixed(2)}% (U k=2 ≤ ${(2 * uPrepMax).toFixed(2)}%)</span>`
+            : `<span class="text-red-700 font-semibold">Attenzione: CV% + ICV + CRM (u = ${uBase.toFixed(2)}%) superano u_target (${th.uTargetK1.toFixed(2)}%)</span>`;
+
+        previewEl.innerHTML = `
+            <div><strong>Budget da u_target = ${th.uTargetK1.toFixed(2)}% (U k=2 = ${th.UTargetK2.toFixed(2)}%):</strong></div>
+            <div class="mt-0.5">• Soglia trascurabile (1/5) per CRM/pipette/bilance/vetreria (k=2): <strong>≤ ${th.UNegligibleK2.toFixed(2)}%</strong> · Limite secondario (1/3): <strong>≤ ${th.UUpperK2.toFixed(2)}%</strong></div>
+            <div class="mt-0.5">• Soglia ICV (semiampiezza rett.): trascurabile ≤ ±${th.icvNegligibleHalfWidth.toFixed(2)}% · limite 1/3 ≤ ±${th.icvUpperHalfWidth.toFixed(2)}%</div>
+            <div class="mt-0.5">• ${statusTxt}</div>
+        `;
+    };
+
+    if (calcLoqBtn && vlEl && loqEl) {
+        calcLoqBtn.addEventListener('click', () => {
+            const vl = parseFloat(String(vlEl.value || '').replace(',', '.'));
+            if (!Number.isFinite(vl) || vl <= 0) {
+                if (typeof showToast === 'function') showToast('Inserisci prima un VL di riferimento maggiore di 0.', 'warning');
+                return;
+            }
+            const loq30 = Number((vl * 0.30).toPrecision(3));
+            loqEl.value = String(loq30);
+            updateLiveBudgetPreview();
+        });
+    }
+
+    ['#form-field-perf-usnpa', '#form-field-u-rif', '#form-field-u-icv', '#form-field-cv'].forEach(sel => {
+        const el = modalBody.querySelector(sel);
+        if (el) el.addEventListener('input', updateLiveBudgetPreview);
+    });
+    updateLiveBudgetPreview();
+}
+
 async function actionAddMethod() {
+    const emptyPerf = typeof createEmptyMethodPerformance === 'function' ? createEmptyMethodPerformance() : {};
     const confirmed = await formModal.show({
         title: 'Aggiungi Nuovo Metodo e Criteri',
+        wide: true,
         bodyHTML: `
             <div class="space-y-4">
-                <div>
-                    <label for="form-field-id" class="block text-sm font-medium text-gray-700">ID Metodo</label>
-                    <input type="text" id="form-field-id" class="mt-1 w-full p-2 border border-gray-300 rounded-md" placeholder="Es: metodo_IPA">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                        <label for="form-field-id" class="block text-sm font-medium text-gray-700">ID Metodo</label>
+                        <input type="text" id="form-field-id" class="mt-1 w-full p-2 border border-gray-300 rounded-md" placeholder="Es: metodo_IPA">
+                    </div>
+                    <div>
+                        <label for="form-field-name" class="block text-sm font-medium text-gray-700">Nome Descrittivo</label>
+                        <input type="text" id="form-field-name" class="mt-1 w-full p-2 border border-gray-300 rounded-md" placeholder="Es: Idrocarburi Policiclici Aromatici (GC-MS)">
+                    </div>
                 </div>
-                <div>
-                    <label for="form-field-name" class="block text-sm font-medium text-gray-700">Nome Descrittivo</label>
-                    <input type="text" id="form-field-name" class="mt-1 w-full p-2 border border-gray-300 rounded-md" placeholder="Es: Idrocarburi Policiclici Aromatici (GC-MS)">
-                </div>
-                <div class="grid grid-cols-3 gap-4 pt-4 border-t">
+                <div class="grid grid-cols-3 gap-4 pt-3 border-t">
                      <div>
                         <label for="form-field-u-rif" class="block text-sm font-medium text-gray-700" title="Incertezza massima del materiale di riferimento (%)">U rif. (%)</label>
-                        <input type="number" id="form-field-u-rif" class="mt-1 w-full p-2 border border-gray-300 rounded-md" placeholder="Es: 15.0">
+                        <input type="number" step="any" id="form-field-u-rif" class="mt-1 w-full p-2 border border-gray-300 rounded-md" placeholder="Es: 15.0">
                     </div>
                     <div>
                         <label for="form-field-u-icv" class="block text-sm font-medium text-gray-700" title="Incertezza massima del controllo di taratura (ICV, %)">U ICV (%)</label>
-                        <input type="number" id="form-field-u-icv" class="mt-1 w-full p-2 border border-gray-300 rounded-md" placeholder="Es: 20.0">
+                        <input type="number" step="any" id="form-field-u-icv" class="mt-1 w-full p-2 border border-gray-300 rounded-md" placeholder="Es: 20.0">
                     </div>
                     <div>
                         <label for="form-field-cv" class="block text-sm font-medium text-gray-700" title="Coefficiente di variazione massimo (%)">CV max (%)</label>
-                        <input type="number" id="form-field-cv" class="mt-1 w-full p-2 border border-gray-300 rounded-md" placeholder="Es: 15.0">
+                        <input type="number" step="any" id="form-field-cv" class="mt-1 w-full p-2 border border-gray-300 rounded-md" placeholder="Es: 15.0">
                     </div>
                 </div>
+                ${buildMethodPerformanceFormHTML(emptyPerf)}
             </div>
         `,
+        onOpen: (modalBody) => bindMethodModalPerformanceEvents(modalBody),
         buttons: [
             { text: 'Annulla', isConfirm: false, class: secondaryBtnClass },
             { text: 'Salva', isConfirm: true, class: primaryBtnClass }
@@ -803,7 +1012,7 @@ async function actionAddMethod() {
             return;
         }
         if (isNaN(u_rif_perc) || isNaN(u_icv_perc) || isNaN(cv_perc)) {
-            showToast("Tutti i campi dei criteri devono essere numeri validi.", 'warning');
+            showToast("Tutti i campi dei criteri garantiti (U rif., U ICV, CV max) devono essere numeri validi.", 'warning');
             return;
         }
         if (appState.libraries.methods[id]) {
@@ -811,7 +1020,19 @@ async function actionAddMethod() {
             return;
         }
 
-        appState.libraries.methods[id] = { name, u_rif_perc, u_icv_perc, cv_perc };
+        const perfRes = readMethodPerformanceFromForm(modalBody, id);
+        if (perfRes.error) {
+            showToast(perfRes.error, 'warning');
+            return;
+        }
+
+        appState.libraries.methods[id] = {
+            name,
+            u_rif_perc,
+            u_icv_perc,
+            cv_perc,
+            performance: perfRes.performance
+        };
         setDirty();
         updateLibraryRevision();
         render();
@@ -821,35 +1042,41 @@ async function actionAddMethod() {
 async function actionEditMethod(id) {
     const item = appState.libraries.methods[id];
     if (!item) return;
+    const currentPerf = typeof getMethodPerformance === 'function' ? getMethodPerformance(id, item) : (item.performance || {});
 
     const confirmed = await formModal.show({
         title: 'Modifica Metodo e Criteri',
+        wide: true,
         bodyHTML: `
             <div class="space-y-4">
-                <div>
-                    <label for="form-field-id" class="block text-sm font-medium text-gray-700">ID Metodo (non modificabile)</label>
-                    <input type="text" id="form-field-id" class="mt-1 w-full p-2 border bg-gray-100 border-gray-300 rounded-md" value="${id}" readonly>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                        <label for="form-field-id" class="block text-sm font-medium text-gray-700">ID Metodo (non modificabile)</label>
+                        <input type="text" id="form-field-id" class="mt-1 w-full p-2 border bg-gray-100 border-gray-300 rounded-md" value="${escapeHtml(id)}" readonly>
+                    </div>
+                    <div>
+                        <label for="form-field-name" class="block text-sm font-medium text-gray-700">Nome Descrittivo</label>
+                        <input type="text" id="form-field-name" class="mt-1 w-full p-2 border border-gray-300 rounded-md" value="${escapeHtml(item.name)}">
+                    </div>
                 </div>
-                <div>
-                    <label for="form-field-name" class="block text-sm font-medium text-gray-700">Nome Descrittivo</label>
-                    <input type="text" id="form-field-name" class="mt-1 w-full p-2 border border-gray-300 rounded-md" value="${item.name}">
-                </div>
-                 <div class="grid grid-cols-3 gap-4 pt-4 border-t">
+                 <div class="grid grid-cols-3 gap-4 pt-3 border-t">
                      <div>
                         <label for="form-field-u-rif" class="block text-sm font-medium text-gray-700" title="Incertezza massima del materiale di riferimento (%)">U rif. (%)</label>
-                        <input type="number" id="form-field-u-rif" class="mt-1 w-full p-2 border border-gray-300 rounded-md" value="${item.u_rif_perc}">
+                        <input type="number" step="any" id="form-field-u-rif" class="mt-1 w-full p-2 border border-gray-300 rounded-md" value="${item.u_rif_perc}">
                     </div>
                     <div>
                         <label for="form-field-u-icv" class="block text-sm font-medium text-gray-700" title="Incertezza massima del controllo di taratura (ICV, %)">U ICV (%)</label>
-                        <input type="number" id="form-field-u-icv" class="mt-1 w-full p-2 border border-gray-300 rounded-md" value="${item.u_icv_perc}">
+                        <input type="number" step="any" id="form-field-u-icv" class="mt-1 w-full p-2 border border-gray-300 rounded-md" value="${item.u_icv_perc}">
                     </div>
                     <div>
                         <label for="form-field-cv" class="block text-sm font-medium text-gray-700" title="Coefficiente di variazione massimo (%)">CV max (%)</label>
-                        <input type="number" id="form-field-cv" class="mt-1 w-full p-2 border border-gray-300 rounded-md" value="${item.cv_perc}">
+                        <input type="number" step="any" id="form-field-cv" class="mt-1 w-full p-2 border border-gray-300 rounded-md" value="${item.cv_perc}">
                     </div>
                 </div>
+                ${buildMethodPerformanceFormHTML(currentPerf)}
             </div>
         `,
+        onOpen: (modalBody) => bindMethodModalPerformanceEvents(modalBody),
         buttons: [
             { text: 'Annulla', isConfirm: false, class: secondaryBtnClass },
             { text: 'Salva Modifiche', isConfirm: true, class: primaryBtnClass }
@@ -868,10 +1095,23 @@ async function actionEditMethod(id) {
             return;
         }
         if (isNaN(u_rif_perc) || isNaN(u_icv_perc) || isNaN(cv_perc)) {
-            showToast("Tutti i campi dei criteri devono essere numeri validi.", 'warning');
+            showToast("Tutti i campi dei criteri garantiti (U rif., U ICV, CV max) devono essere numeri validi.", 'warning');
             return;
         }
-        appState.libraries.methods[id] = { name: newName, u_rif_perc, u_icv_perc, cv_perc };
+
+        const perfRes = readMethodPerformanceFromForm(modalBody, id);
+        if (perfRes.error) {
+            showToast(perfRes.error, 'warning');
+            return;
+        }
+
+        appState.libraries.methods[id] = {
+            name: newName,
+            u_rif_perc,
+            u_icv_perc,
+            cv_perc,
+            performance: perfRes.performance
+        };
         setDirty();
         updateLibraryRevision();
         render();

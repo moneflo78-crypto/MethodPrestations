@@ -120,6 +120,7 @@
                                 <!-- Opzioni popolate da JS dalla libreria metodi -->
                                 <option value="">-- Seleziona un metodo --</option>
                             </select>
+                            <div id="project-method-criteria-summary" class="mt-2 hidden"></div>
                         </div>
                         <div>
                             <label for="project-component" class="block text-sm font-medium text-gray-700">Componente di Interesse</label>
@@ -423,10 +424,14 @@
                                 <thead class="bg-gray-100">
                                     <tr>
                                         <th>ID Metodo</th>
-                                        <th>Nome Metodo</th>
+                                        <th>Nome &amp; Norma</th>
+                                        <th>Matrice PMC</th>
+                                        <th title="Limite di quantificazione massimo (es. ≤ 30% VL)">LOQ max</th>
+                                        <th title="Incertezza obiettivo SNPA 34/2021 / Norma (k=2 = 2×u_SNPA)">U_target (k=2)</th>
                                         <th title="Incertezza massima del materiale di riferimento (%)">U rif. (%)</th>
                                         <th title="Incertezza massima del controllo di taratura (ICV, %)">U ICV (%)</th>
                                         <th title="Coefficiente di variazione massimo (%)">CV max (%)</th>
+                                        <th title="Coerenza del budget dell'incertezza">Budget</th>
                                         <th>Azioni</th>
                                     </tr>
                                 </thead>
@@ -813,6 +818,7 @@
     <script src="js/validation-cases.js"></script>
     <script src="js/statistics.js"></script>
     <script src="js/state-and-utils.js"></script>
+    <script src="js/method-performance.js"></script>
     <script src="js/render.js"></script>
     <script src="js/calculations.js"></script>
     <script src="js/libraries-and-projects.js"></script>

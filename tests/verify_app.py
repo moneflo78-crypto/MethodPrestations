@@ -1072,6 +1072,93 @@ def run_checks() -> int:
                 f"lettura PDF 25 analiti, batch multi-PDF con SHA-256 anti-duplicati, sync Librerie, Conferma Metrologica ILAC-G8 3 colori e {conf_pdf_dl.suggested_filename})."
             )
 
+            # 7b. Verifica Criteri Generali Metodi (PMC / SNPA 34/2021) & Correlazione Budget Incertezza
+            print("[7b/8] Verifica Criteri Generali Metodi e Correlazione Budget Incertezza...")
+            page.click("#tab-librerie")
+            page.locator("button[data-subtab-name='metodi']").click()
+            methods_tbl_text = page.locator("#methods-library-table").inner_text()
+            assert "ISPRA MLG 117/2014" in methods_tbl_text, "Riferimento MLG 117/2014 su metodo_COD mancante."
+            assert "30%" in methods_tbl_text and "Coerente" in methods_tbl_text, (
+                "Soglie U_target SNPA o badge budget mancanti nella tabella Metodi."
+            )
+
+            # Verifica modale Budget & Criteri su metodo_CrVI (u_SNPA = 15% -> U k=2 = 30%, 1/5 = 6%, 1/3 = 10%)
+            page.locator("button.btn-method-budget[data-name='metodo_CrVI']").click()
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            budget_modal_txt = page.locator("#form-modal-body").inner_text()
+            assert "30.00%" in budget_modal_txt and "6.00%" in budget_modal_txt and "10.00%" in budget_modal_txt, (
+                f"Soglie budget 1/5 (6.00%) e 1/3 (10.00%) non corrette per CrVI: {budget_modal_txt}"
+            )
+            page.locator("#form-modal-footer button").first.click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
+            # Verifica modifica metodo (LOQ 30% VL + u_SNPA su metodo_PO4)
+            page.locator("button.btn-edit-library-item[data-library='methods'][data-name='metodo_PO4']").click()
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            page.fill("#form-field-perf-usnpa", "20")
+            page.click("#btn-method-calc-loq30")
+            assert page.input_value("#form-field-perf-loq-max") == "3", (
+                f"Calcolo LOQ 30% VL su PO4 atteso '3', ottenuto: {page.input_value('#form-field-perf-loq-max')}"
+            )
+            live_prev_txt = page.locator("#method-budget-live-preview").inner_text()
+            assert "40.00%" in live_prev_txt and "8.00%" in live_prev_txt, (
+                f"Anteprima live budget metodo non aggiornata: {live_prev_txt}"
+            )
+            page.locator("#form-modal-footer button[data-confirm='true']").click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
+            # Verifica Frontespizio + Analisi Statistica + Scheda Congruenza SNPA in Incertezza Estesa
+            page.click("#tab-frontespizio")
+            page.select_option("#project-method-select", "metodo_CrVI")
+            summary_txt = page.locator("#project-method-criteria-summary").inner_text()
+            assert "APAT CNR IRSA 3150" in summary_txt and "u_SNPA = 15%" in summary_txt, (
+                f"Riepilogo metodo su Frontespizio non visualizzato correttamente: {summary_txt}"
+            )
+
+            page.click("#tab-statistica")
+            # Assicura almeno un campione pronto e compila dati CrVI conformi (VL 5 ug/L, LOQ 1.0 <= 1.5 ug/L)
+            if page.locator("#samples-container textarea[data-field='rawData']").count() == 0:
+                page.click("#btn-add-sample")
+            page.locator("#samples-container textarea[data-field='rawData']").first.fill("4.9\n5.0\n5.1\n5.0")
+            page.locator("#samples-container input[data-field='expectedValue']").first.fill("5.0")
+            page.locator("#samples-container input[data-field='loqValue']").first.fill("1.0")
+            page.click("#calculate-btn")
+            page.locator("#multi-choice-modal-backdrop").wait_for(state="visible", timeout=5000)
+            page.locator("#multi-choice-modal-body input[type='checkbox']").first.check()
+            page.locator("#multi-choice-modal-footer button", has_text="Esegui Test").click()
+            page.locator("#multi-choice-modal-backdrop").wait_for(state="hidden", timeout=5000)
+            page.click("#tab-estesa")
+            ext_txt = page.locator("#extended-uncertainty-container").inner_text()
+            assert "Verifica Criteri Generali del Metodo" in ext_txt and "Sensibilità (LOQ vs 30% VL)" in ext_txt, (
+                f"Scheda idoneità metodo / congruenza SNPA mancante: {ext_txt}"
+            )
+            snpa_cases = page.evaluate("""() => {
+                const m = appState.libraries.methods['metodo_CrVI'];
+                const baseSample = { id: 99, name: 'Test', unit: 'µg/L', expectedValue: 5.0, loqValue: 1.0 };
+                const baseResult = { statistics: { mean: 5.0, cv_percent: 2.0, recovery: 100.0 }, error: null };
+                const okEval = evaluateMethodSampleAcceptability({
+                    sample: baseSample,
+                    result: baseResult,
+                    standardUncResult: { U_rel_perc: 20.0, k: 2, error: null },
+                    guaranteedUncResult: null,
+                    methodId: 'metodo_CrVI',
+                    method: m
+                });
+                const failEval = evaluateMethodSampleAcceptability({
+                    sample: { ...baseSample, loqValue: 2.5 },
+                    result: baseResult,
+                    standardUncResult: { U_rel_perc: 36.0, k: 2, error: null },
+                    guaranteedUncResult: null,
+                    methodId: 'metodo_CrVI',
+                    method: m
+                });
+                return { ok: okEval.overallStatus, fail: failEval.overallStatus };
+            }""")
+            assert snpa_cases["ok"] == "ok" and snpa_cases["fail"] == "fail", (
+                f"Valutazione congruenza SNPA / LOQ errata: {snpa_cases}"
+            )
+            print("  OK - Criteri Generali Metodi (PMC/SNPA 34/2021), LOQ 30% VL, Congruenza e Correlazione Budget verificati.")
+
             # 8. Verifica assenza errori JavaScript e richieste esterne
             print("[8/8] Verifica assenza errori JavaScript e isolamento offline...")
             assert len(blocked_external_requests) == 0, (
