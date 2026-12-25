@@ -1077,7 +1077,17 @@ def run_checks() -> int:
             page.click("#tab-librerie")
             page.locator("button[data-subtab-name='metodi']").click()
             methods_tbl_text = page.locator("#methods-library-table").inner_text()
-            assert "ISPRA MLG 117/2014" in methods_tbl_text, "Riferimento MLG 117/2014 su metodo_COD mancante."
+            assert "5130" not in methods_tbl_text, "Trovato riferimento residuo al vecchio metodo 5130 nella tabella Metodi."
+            assert "ISPRA MLG 117/2014 — Metodo 5135" in methods_tbl_text and "LCK1814 / LCK314" in methods_tbl_text, (
+                "Riferimento MLG 117/2014 — Metodo 5135 o kit LCK1814/LCK314 su metodo_COD mancante."
+            )
+            cod_cfg = page.evaluate("""() => ({
+                m: appState.libraries.methods['metodo_COD'],
+                p: getMethodPerformance('metodo_COD', appState.libraries.methods['metodo_COD'])
+            })""")
+            assert cod_cfg["m"]["u_rif_perc"] == 2.0 and cod_cfg["p"]["rangeMin"] == 7 and cod_cfg["p"]["rangeMax"] == 150, (
+                f"Configurazione metodo_COD attesa U_rif=2% e range 7-150 mg/L, ottenuta: {cod_cfg}"
+            )
             assert "30%" in methods_tbl_text and "Coerente" in methods_tbl_text, (
                 "Soglie U_target SNPA o badge budget mancanti nella tabella Metodi."
             )

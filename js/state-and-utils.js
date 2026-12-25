@@ -35,7 +35,7 @@ const DEFAULT_METHODS_LIBRARY = {
     "metodo_HOI": { "name": "Indice di Idrocarburi (GC-FID)", "u_rif_perc": 3.0, "u_icv_perc": 15.0, "cv_perc": 10.0 },
     "metodo_NH4": { "name": "Ammonio (Sonda Spettrofotometrica)", "u_rif_perc": 0.5, "u_icv_perc": 5.0, "cv_perc": 5.0 },
     "metodo_VOC": { "name": "Composti Organici Volatili (GC-MS)", "u_rif_perc": 6.0, "u_icv_perc": 20.0, "cv_perc": 15.0 },
-    "metodo_COD": { "name": "Richiesta Chimica di Ossigeno (COD)", "u_rif_perc": 0.1, "u_icv_perc": 5.0, "cv_perc": 5.0 },
+    "metodo_COD": { "name": "Richiesta Chimica di Ossigeno (COD)", "u_rif_perc": 2.0, "u_icv_perc": 5.0, "cv_perc": 5.0 },
     "metodo_PO4": { "name": "Fosfati (Sonda Spettrofotometrica)", "u_rif_perc": 0.5, "u_icv_perc": 5.0, "cv_perc": 5.0 },
     "metodo_NO3": { "name": "Nitrati (Sonda Spettrofotometrica)", "u_rif_perc": 0.5, "u_icv_perc": 5.0, "cv_perc": 5.0 }
 };
