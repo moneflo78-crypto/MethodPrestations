@@ -190,21 +190,21 @@ const DEFAULT_METHOD_PERFORMANCE_MAP = {
         snpaNote: 'SNPA 34/2021 Tab. 6 (Acque Sotterranee): BTEX e composti organoalogenati u_SNPA = 25% → U_target (k=2) = 50%. VL ref Benzene Tab. 2 = 1 µg/L.'
     },
     metodo_COD: {
-        standardRef: 'ISPRA MLG 117/2014 — Metodo 5135 (in revisione da 5130)',
+        standardRef: 'ISPRA MLG 117/2014 — Metodo 5135 (Hach LCK1814 / LCK314)',
         pmcScope: 'acque_scarico',
         sourceTier: 'tier_2_extension',
         refLegalLimit: 160,
         limitUnit: 'mg/L',
-        rangeMin: null,
-        rangeMax: null,
+        rangeMin: 7,
+        rangeMax: 150,
         loqMax: 48,
         lodMax: null,
         recoveryMin: 80,
         recoveryMax: 120,
-        cvMax: 10.0,
+        cvMax: 5.0,
         uTargetSnpaPerc: 15.0,
         uTargetAbsPh: null,
-        snpaNote: 'SNPA 34/2021 Tab. 7 (Acque di Scarico): COD (come O₂) u_SNPA = 15% (CI) → U_target (k=2) = 30%. VL Tab. 3 = 160 mg/L. Nota: revisione completa su MLG 117/2014 pianificata in step dedicato.'
+        snpaNote: 'SNPA 34/2021 Tab. 7 (Acque di Scarico): COD (come O₂) u_SNPA = 15% (CI) → U_target (k=2) = 30%. VL Tab. 3 = 160 mg/L O₂ (LOQ max ≤ 30% VL = 48 mg/L; 500 mg/L in fognatura). Kit cuvette Hach: LCK1814 (7–70 mg/L, Cl⁻ ≤ 20 g/L) e LCK314 (15–150 mg/L, Cl⁻ ≤ 1,5 g/L); taratura/ICV con idrogeno ftalato di potassio (KHP).'
     },
     metodo_PO4: {
         standardRef: 'APAT CNR IRSA 4110 A1/A2 / UNI EN ISO 6878',
