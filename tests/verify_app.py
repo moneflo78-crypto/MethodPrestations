@@ -838,16 +838,16 @@ def run_checks() -> int:
                     sourceRef: 'Libreria Metodi',
                     params: { limitMode: 'methods', linkedMethodIds: ['metodo_metalli', 'metodo_anioni'], requireIso17034: true }
                 };
-                // metodo_metalli=1.5%, metodo_anioni=0.5% -> limite effettivo = 0.5%
-                const rFail = evaluateCalibrationAcceptability(asset, mkCert(1000, 10, 2), profMulti); // 1.0% > 0.5%
-                const rPass = evaluateCalibrationAcceptability(asset, mkCert(1000, 4, 2), profMulti);  // 0.4% <= 0.5%
-                // Normalizzazione k=1 -> k=2: 5/1000 = 0.5% a k=1 => 1.0% a k=2 > 0.5%
-                const rK1 = evaluateCalibrationAcceptability(asset, mkCert(1000, 5, 1), profMulti);
+                // metodo_metalli=3.0%, metodo_anioni=2.0% -> limite effettivo = 2.0%
+                const rFail = evaluateCalibrationAcceptability(asset, mkCert(1000, 25, 2), profMulti); // 2.5% > 2.0%
+                const rPass = evaluateCalibrationAcceptability(asset, mkCert(1000, 15, 2), profMulti); // 1.5% <= 2.0%
+                // Normalizzazione k=1 -> k=2: 15/1000 = 1.5% a k=1 => 3.0% a k=2 > 2.0%
+                const rK1 = evaluateCalibrationAcceptability(asset, mkCert(1000, 15, 1), profMulti);
                 // Rispetto spunta requireIso17034
                 const profNoIso = { ...profMulti, params: { ...profMulti.params, requireIso17034: false } };
                 const formalNoAcc = { accreditedIssuer: false, siTraceability: true, rangeCovered: true, validDate: true };
-                const rNoIso = evaluateCalibrationAcceptability(asset, mkCert(1000, 4, 2), profNoIso, formalNoAcc);
-                const rWithIso = evaluateCalibrationAcceptability(asset, mkCert(1000, 4, 2), profMulti, formalNoAcc);
+                const rNoIso = evaluateCalibrationAcceptability(asset, mkCert(1000, 15, 2), profNoIso, formalNoAcc);
+                const rWithIso = evaluateCalibrationAcceptability(asset, mkCert(1000, 15, 2), profMulti, formalNoAcc);
                 // Metodo rimosso/mancante -> zona di guardia
                 const profMissing = {
                     id: 'prof-test-missing',
@@ -856,7 +856,7 @@ def run_checks() -> int:
                     sourceRef: 'Test',
                     params: { limitMode: 'methods', linkedMethodIds: ['metodo_inesistente'], requireIso17034: true }
                 };
-                const rMissing = evaluateCalibrationAcceptability(asset, mkCert(1000, 4, 2), profMissing);
+                const rMissing = evaluateCalibrationAcceptability(asset, mkCert(1000, 15, 2), profMissing);
 
                 return {
                     effLimit: rPass.effectiveCrmLimit,
@@ -869,9 +869,9 @@ def run_checks() -> int:
                     rMissingStatus: rMissing.status
                 };
             }""")
-            assert crm_linked_check["effLimit"] == 0.5, f"Atteso limite più severo 0.5%, ottenuto: {crm_linked_check}"
-            assert crm_linked_check["rFailStatus"] == "non_conforme", f"Atteso non_conforme su 1.0% > 0.5%: {crm_linked_check}"
-            assert crm_linked_check["rPassStatus"] == "conforme", f"Atteso conforme su 0.4% <= 0.5%: {crm_linked_check}"
+            assert crm_linked_check["effLimit"] == 2.0, f"Atteso limite più severo 2.0%, ottenuto: {crm_linked_check}"
+            assert crm_linked_check["rFailStatus"] == "non_conforme", f"Atteso non_conforme su 2.5% > 2.0%: {crm_linked_check}"
+            assert crm_linked_check["rPassStatus"] == "conforme", f"Atteso conforme su 1.5% <= 2.0%: {crm_linked_check}"
             assert crm_linked_check["rK1Status"] == "non_conforme" and crm_linked_check["rK1MentionsK2"], (
                 f"Normalizzazione automatica k=1 -> k=2 non riuscita: {crm_linked_check}"
             )
@@ -1083,11 +1083,16 @@ def run_checks() -> int:
             )
             cod_cfg = page.evaluate("""() => ({
                 m: appState.libraries.methods['metodo_COD'],
-                p: getMethodPerformance('metodo_COD', appState.libraries.methods['metodo_COD'])
+                p: getMethodPerformance('metodo_COD', appState.libraries.methods['metodo_COD']),
+                all: appState.libraries.methods,
+                ipaNote: getMethodPerformance('metodo_IPA', appState.libraries.methods['metodo_IPA']).snpaNote
             })""")
             assert cod_cfg["m"]["u_rif_perc"] == 2.0 and cod_cfg["p"]["rangeMin"] == 7 and cod_cfg["p"]["rangeMax"] == 150, (
                 f"Configurazione metodo_COD attesa U_rif=2% e range 7-150 mg/L, ottenuta: {cod_cfg}"
             )
+            for mid, exp_urif in [("metodo_anioni", 2.0), ("metodo_CrVI", 2.0), ("metodo_metalli", 3.0), ("metodo_HOI", 5.0), ("metodo_NH4", 2.0), ("metodo_PO4", 2.0), ("metodo_NO3", 2.0)]:
+                assert cod_cfg["all"][mid]["u_rif_perc"] == exp_urif, f"Atteso {mid}.u_rif_perc={exp_urif}, ottenuto: {cod_cfg['all'][mid]}"
+            assert "[DA VERIFICARE]" in cod_cfg["ipaNote"], f"Nota [DA VERIFICARE] su metodo_IPA mancante: {cod_cfg['ipaNote']}"
             assert "30%" in methods_tbl_text and "Coerente" in methods_tbl_text, (
                 "Soglie U_target SNPA o badge budget mancanti nella tabella Metodi."
             )

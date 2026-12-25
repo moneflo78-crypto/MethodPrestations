@@ -102,7 +102,7 @@ const DEFAULT_METHOD_PERFORMANCE_MAP = {
         cvMax: 10.0,
         uTargetSnpaPerc: 15.0,
         uTargetAbsPh: null,
-        snpaNote: 'SNPA 34/2021 Tab. 6 (Acque Sotterranee): u_SNPA = 15% per Al, Sb, Ag, As, Be, Cd, Cr, Fe, Ni, Pb, Mn, Tl, Zn, V, B (Se 20%, Hg 25%). Adattare VL/LOQ al singolo metallo.'
+        snpaNote: 'SNPA 34/2021 Tab. 6 (Acque Sotterranee): u_SNPA = 15% per Al, Sb, Ag, As, Be, Cd, Cr, Fe, Ni, Pb, Mn, Tl, Zn, V, B (Se 20%, Hg 25%). Adattare VL/LOQ al singolo metallo. Nota: CV max 10% e ICV 10% derivati da prove storiche/EPA 6020B, da confermare a ogni sessione sui dati sperimentali rispetto al budget.'
     },
     metodo_IPA: {
         standardRef: 'US EPA 8270E / UNI EN ISO 28540',
@@ -119,7 +119,7 @@ const DEFAULT_METHOD_PERFORMANCE_MAP = {
         cvMax: 15.0,
         uTargetSnpaPerc: 25.0,
         uTargetAbsPh: null,
-        snpaNote: 'SNPA 34/2021 Tab. 6 (Acque Sotterranee): IPA singoli e sommatoria u_SNPA = 25% (LAB-SNPA) → U_target (k=2) = 50%. Sommatoria IPA Tab. 2 = 0,1 µg/L.'
+        snpaNote: 'SNPA 34/2021 Tab. 6 (Acque Sotterranee): IPA singoli e sommatoria u_SNPA = 25% (LAB-SNPA) → U_target (k=2) = 50%. Sommatoria IPA Tab. 2 = 0,1 µg/L. [DA VERIFICARE]: controllare U rif. (%) reale sui certificati CRM IPA del laboratorio (il 15% attuale supera la soglia trascurabile 1/5 = 10% k=2, pur restando entro 1/3 = 16,67%).'
     },
     metodo_VPH: {
         standardRef: 'US EPA 8260D / Metodo interno GC-FID',
