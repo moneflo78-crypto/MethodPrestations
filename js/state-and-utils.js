@@ -27,17 +27,17 @@ const DEFAULT_GLASSWARE_LIBRARY = {
 };
 const DEFAULT_METHODS_LIBRARY = {
     "metodo_pH": { "name": "pH", "u_rif_perc": 0.5, "u_icv_perc": 2.0, "cv_perc": 1.0 },
-    "metodo_anioni": { "name": "Anioni (Cromatografia Ionica)", "u_rif_perc": 0.5, "u_icv_perc": 5.0, "cv_perc": 5.0 },
-    "metodo_CrVI": { "name": "Cromo VI (Sonda Spettrofotometrica)", "u_rif_perc": 0.5, "u_icv_perc": 5.0, "cv_perc": 5.0 },
-    "metodo_metalli": { "name": "Metalli (ICP-MS)", "u_rif_perc": 1.5, "u_icv_perc": 10.0, "cv_perc": 10.0 },
+    "metodo_anioni": { "name": "Anioni (Cromatografia Ionica)", "u_rif_perc": 2.0, "u_icv_perc": 5.0, "cv_perc": 5.0 },
+    "metodo_CrVI": { "name": "Cromo VI (Sonda Spettrofotometrica)", "u_rif_perc": 2.0, "u_icv_perc": 5.0, "cv_perc": 5.0 },
+    "metodo_metalli": { "name": "Metalli (ICP-MS)", "u_rif_perc": 3.0, "u_icv_perc": 10.0, "cv_perc": 10.0 },
     "metodo_IPA": { "name": "Idrocarburi Policiclici Aromatici (GC-MS)", "u_rif_perc": 15.0, "u_icv_perc": 20.0, "cv_perc": 15.0 },
     "metodo_VPH": { "name": "Idrocarburi Volatili del Petrolio (GC-FID)", "u_rif_perc": 10.0, "u_icv_perc": 20.0, "cv_perc": 15.0 },
-    "metodo_HOI": { "name": "Indice di Idrocarburi (GC-FID)", "u_rif_perc": 3.0, "u_icv_perc": 15.0, "cv_perc": 10.0 },
-    "metodo_NH4": { "name": "Ammonio (Sonda Spettrofotometrica)", "u_rif_perc": 0.5, "u_icv_perc": 5.0, "cv_perc": 5.0 },
+    "metodo_HOI": { "name": "Indice di Idrocarburi (GC-FID)", "u_rif_perc": 5.0, "u_icv_perc": 15.0, "cv_perc": 10.0 },
+    "metodo_NH4": { "name": "Ammonio (Sonda Spettrofotometrica)", "u_rif_perc": 2.0, "u_icv_perc": 5.0, "cv_perc": 5.0 },
     "metodo_VOC": { "name": "Composti Organici Volatili (GC-MS)", "u_rif_perc": 6.0, "u_icv_perc": 20.0, "cv_perc": 15.0 },
     "metodo_COD": { "name": "Richiesta Chimica di Ossigeno (COD)", "u_rif_perc": 2.0, "u_icv_perc": 5.0, "cv_perc": 5.0 },
-    "metodo_PO4": { "name": "Fosfati (Sonda Spettrofotometrica)", "u_rif_perc": 0.5, "u_icv_perc": 5.0, "cv_perc": 5.0 },
-    "metodo_NO3": { "name": "Nitrati (Sonda Spettrofotometrica)", "u_rif_perc": 0.5, "u_icv_perc": 5.0, "cv_perc": 5.0 }
+    "metodo_PO4": { "name": "Fosfati (Sonda Spettrofotometrica)", "u_rif_perc": 2.0, "u_icv_perc": 5.0, "cv_perc": 5.0 },
+    "metodo_NO3": { "name": "Nitrati (Sonda Spettrofotometrica)", "u_rif_perc": 2.0, "u_icv_perc": 5.0, "cv_perc": 5.0 }
 };
 
 const DEFAULT_BALANCES_LIBRARY = {
