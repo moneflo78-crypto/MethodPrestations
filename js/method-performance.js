@@ -209,19 +209,19 @@ const DEFAULT_METHOD_PERFORMANCE_MAP = {
     metodo_PO4: {
         standardRef: 'APAT CNR IRSA 4110 A1/A2 / UNI EN ISO 6878',
         pmcScope: 'acque_scarico',
-        sourceTier: 'tier_3_method',
-        refLegalLimit: 10,
+        sourceTier: 'tier_2_extension',
+        refLegalLimit: 10.0,
         limitUnit: 'mg/L',
-        rangeMin: null,
-        rangeMax: null,
+        rangeMin: 0.005,
+        rangeMax: 0.8,
         loqMax: 3.0,
         lodMax: null,
         recoveryMin: 80,
         recoveryMax: 120,
-        cvMax: 10.0,
-        uTargetSnpaPerc: null,
+        cvMax: 5.0,
+        uTargetSnpaPerc: 10.0,
         uTargetAbsPh: null,
-        snpaNote: 'Valore u_SNPA Tab. 7 per Fosforo/Fosfati da verificare/compilare a cura del laboratorio in base al metodo e ai circuiti PT.'
+        snpaNote: 'Nessun valore di riferimento dedicato per Fosforo totale/Fosfati nelle tabelle SNPA consultate: applicato per estensione lo stesso u_SNPA del Solfato in SNPA 34/2021 Tab. 6 (u_SNPA = 10% → U_target (k=2) = 20%). UNI EN ISO 6878: range diretto 0,005–0,8 mg/L P (senza diluizione; estendibile mediante diluizione). D.Lgs. 152/06 P.III: VL Tab. 3 scarichi = 10 mg/L P (LOQ ≤ 3,0 mg/L); Tab. 2 aree sensibili = 2 mg/L o 1 mg/L. Per ortofosfati in IC usare Anioni.'
     },
     metodo_NO3: {
         standardRef: 'APAT CNR IRSA 4040 A1/A2 / ISO 7890-3',
