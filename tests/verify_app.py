@@ -1178,13 +1178,25 @@ def run_checks() -> int:
             print("[8/9] Verifica Tappa 1: metodo_PO4, riallineamento metodi predefiniti e Archivio Unico...")
             po4_info = page.evaluate("""() => {
                 const m = appState.libraries.methods['metodo_PO4'];
-                const p = getMethodPerformance('metodo_PO4', m);
+                const p = getDefaultMethodPerformance('metodo_PO4');
                 const bannerHidden = document.getElementById('preset-methods-update-banner').classList.contains('hidden');
-                return { name: m?.name, cv_perc: m?.cv_perc, rangeMin: p?.rangeMin, rangeMax: p?.rangeMax, cvMax: p?.cvMax, bannerHidden };
+                return {
+                    name: m?.name,
+                    cv_perc: m?.cv_perc,
+                    rangeMin: p?.rangeMin,
+                    rangeMax: p?.rangeMax,
+                    cvMax: p?.cvMax,
+                    uTargetSnpaPerc: p?.uTargetSnpaPerc,
+                    sourceTier: p?.sourceTier,
+                    snpaNote: p?.snpaNote || '',
+                    bannerHidden
+                };
             }""")
             assert po4_info["name"] == "Fosforo totale / Fosfati (Sonda Spettrofotometrica)", f"Nome PO4 errato: {po4_info}"
             assert po4_info["rangeMin"] == 0.005 and po4_info["rangeMax"] == 0.8, f"Range ISO 6878 PO4 errato: {po4_info}"
             assert po4_info["cv_perc"] == 5.0 and po4_info["cvMax"] == 5.0, f"CV PO4 errato: {po4_info}"
+            assert po4_info["uTargetSnpaPerc"] == 10.0 and po4_info["sourceTier"] == "tier_2_extension", f"uSNPA PO4 errato: {po4_info}"
+            assert "Solfato" in po4_info["snpaNote"] and "Nessun valore di riferimento" in po4_info["snpaNote"], f"Nota esplicativa PO4 mancante: {po4_info}"
             assert po4_info["bannerHidden"] is True, "Su avvio pulito il banner aggiornamento metodi deve restare nascosto."
 
             # Simula archivio vecchio in localStorage con vetreria custom + scheda Atlante custom
@@ -1226,12 +1238,13 @@ def run_checks() -> int:
                     revNum: lib.revisionNumber,
                     po4Name: po4.name,
                     po4Cv: perf.cvMax,
+                    po4Snpa: perf.uTargetSnpaPerc,
                     customGlasswareKept: Boolean(lib.glassware['Matraccio Custom 75 mL']),
                     atlasKept: lib.calibrationAtlas.assets.some(a => a.code === 'CRM-SYNC-01')
                 };
             }""")
             assert after_preset_sync["presetVer"] == 2 and after_preset_sync["revNum"] >= 5, f"Revisione non aggiornata: {after_preset_sync}"
-            assert after_preset_sync["po4Name"] == "Fosforo totale / Fosfati (Sonda Spettrofotometrica)" and after_preset_sync["po4Cv"] == 5.0
+            assert after_preset_sync["po4Name"] == "Fosforo totale / Fosfati (Sonda Spettrofotometrica)" and after_preset_sync["po4Cv"] == 5.0 and after_preset_sync["po4Snpa"] == 10.0
             assert after_preset_sync["customGlasswareKept"] and after_preset_sync["atlasKept"], f"Dati utente persi nel riallineamento: {after_preset_sync}"
 
             # Test blocco anti-file-vecchio + Unione Intelligente senza duplicati Atlante
