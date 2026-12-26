@@ -40,6 +40,66 @@ def read_xlsx_sheet_names(xlsx_path: Path) -> list[str]:
     return sheets
 
 
+def read_xlsx_sheets_text(xlsx_path: Path) -> dict[str, str]:
+    """Legge il testo di ciascuna scheda di un .xlsx usando solo la stdlib Python."""
+    with zipfile.ZipFile(xlsx_path, "r") as zf:
+        names = zf.namelist()
+        shared_strings: list[str] = []
+        if "xl/sharedStrings.xml" in names:
+            ss_root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            for si in ss_root:
+                if si.tag.endswith("}si") or si.tag == "si":
+                    parts = [el.text or "" for el in si.iter() if el.tag.endswith("}t") or el.tag == "t"]
+                    shared_strings.append("".join(parts))
+
+        wb_root = ET.fromstring(zf.read("xl/workbook.xml"))
+        sheet_defs: list[tuple[str, str]] = []
+        for elem in wb_root.iter():
+            if elem.tag.endswith("}sheet") or elem.tag == "sheet":
+                name = elem.attrib.get("name", "")
+                rid = next((v for k, v in elem.attrib.items() if k.endswith("}id") or k == "r:id"), "")
+                if name and rid:
+                    sheet_defs.append((name, rid))
+
+        rels_root = ET.fromstring(zf.read("xl/_rels/workbook.xml.rels"))
+        rid_to_target: dict[str, str] = {}
+        for rel in rels_root.iter():
+            if rel.tag.endswith("}Relationship") or rel.tag == "Relationship":
+                rid = rel.attrib.get("Id", "")
+                target = rel.attrib.get("Target", "")
+                if rid and target:
+                    target_path = target.lstrip("/")
+                    if not target_path.startswith("xl/"):
+                        target_path = f"xl/{target_path}"
+                    rid_to_target[rid] = target_path
+
+        out: dict[str, str] = {}
+        for name, rid in sheet_defs:
+            ws_path = rid_to_target.get(rid)
+            if not ws_path or ws_path not in names:
+                continue
+            ws_root = ET.fromstring(zf.read(ws_path))
+            texts: list[str] = []
+            for cell in ws_root.iter():
+                if cell.tag.endswith("}c") or cell.tag == "c":
+                    ctype = cell.attrib.get("t", "")
+                    if ctype == "inlineStr":
+                        parts = [el.text or "" for el in cell.iter() if el.tag.endswith("}t") or el.tag == "t"]
+                        if parts:
+                            texts.append("".join(parts))
+                    else:
+                        v_el = next((el for el in cell if el.tag.endswith("}v") or el.tag == "v"), None)
+                        if v_el is not None and v_el.text is not None:
+                            if ctype == "s":
+                                idx = int(v_el.text)
+                                if 0 <= idx < len(shared_strings):
+                                    texts.append(shared_strings[idx])
+                            else:
+                                texts.append(v_el.text)
+            out[name] = "\n".join(texts)
+        return out
+
+
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
@@ -1285,8 +1345,137 @@ def run_checks() -> int:
             assert "Modifiche non salvate" in after_merge["pillText"], f"Pillola modifiche non salvate assente: {after_merge}"
             print("  OK - metodo_PO4, riallineamento metodi predefiniti, avviso file vecchio e merge Atlante verificati.")
 
-            # 9. Verifica assenza errori JavaScript e richieste esterne
-            print("[9/9] Verifica assenza errori JavaScript e isolamento offline...")
+            # 9. Verifica Report di Progetto con Criteri Metodo, Budget e Congruenza SNPA (Estesa + Compatta + Retrocompatibilità)
+            print("[9/10] Verifica Report di Progetto (PDF, Excel, Word Esteso e Compatto con Criteri/SNPA)...")
+            page.evaluate("""() => {
+                appState.project.projectName = 'Progetto_Test_Report_SNPA';
+                appState.project.method = 'metodo_CrVI';
+                appState.project.component = 'Cromo VI';
+                appState.samples = [{
+                    id: 'sample_snpa_1',
+                    name: 'Campione_SNPA_Test',
+                    unit: 'µg/L',
+                    expectedValue: 5.0,
+                    loqValue: 1.0,
+                    data: '4.95\\n5.05\\n5.00',
+                    prep: { matrixSpike: { enabled: false, steps: [] }, treatments: { enabled: false, steps: [] } },
+                    calibration: { type: 'none', regression: {}, fr: {} }
+                }];
+                appState.results = {
+                    sample_snpa_1: {
+                        originalData: [4.95, 5.05, 5.00],
+                        log: [{ type: 'info', message: 'Calcolo completato' }],
+                        statistics: {
+                            nominalValue: 5.0,
+                            n: 3,
+                            mean: 5.00,
+                            min: 4.95,
+                            max: 5.05,
+                            stdDev: 0.05,
+                            cv_percent: 1.00,
+                            repeatability_limit_r: 0.14,
+                            repeatability_limit_r_percent: 2.80,
+                            recovery: 100.0
+                        }
+                    }
+                };
+                // Simula un vecchio file progetto privo di selections.idoneita
+                appState.reportSettings = {
+                    grouping: 'sample',
+                    representation: 'extended',
+                    selections: {
+                        statistica: { dati_grezzi: false, log_analisi: false, statistiche_descrittive: true },
+                        preparazione: { matrix_spike: false, treatments: false },
+                        'taratura-retta': { dati: false, risultati: false, incertezza_livello: false },
+                        'taratura-fr': { criterio: false, risultati: false, incertezza_livello: false },
+                        estesa: { riepilogo: false, risultati: true }
+                    }
+                };
+            }""")
+            page.click("#tab-report-progetto")
+            page.locator("#report-select-all-idoneita").wait_for(state="visible", timeout=5000)
+
+            # Verifica che Report Completo attivi anche la nuova sezione su vecchio stato compatibilizzato
+            page.click("#report-select-all-complete")
+            sel_state = page.evaluate("""() => ({
+                idoneita: appState.reportSettings.selections.idoneita,
+                cbBudget: document.getElementById('report-item-idoneita-criteri-budget').checked,
+                cbSnpa: document.getElementById('report-item-idoneita-congruenza-snpa').checked
+            })""")
+            assert sel_state["cbBudget"] and sel_state["cbSnpa"], f"Checkbox idoneità non selezionate: {sel_state}"
+            assert sel_state["idoneita"]["criteri_budget"] and sel_state["idoneita"]["congruenza_snpa"], f"Stato idoneita non aggiornato: {sel_state}"
+
+            # Verifica assenza simboli non supportati da jsPDF Helvetica nei blocchi generati
+            report_check = page.evaluate("""() => {
+                const d = gatherReportData();
+                const serialized = JSON.stringify(d);
+                return {
+                    groups: d.groups.map(g => g.groupTitle),
+                    hasForbiddenPdfGlyphs: /[≤≥→∞🟢🟡🔴]/.test(serialized)
+                };
+            }""")
+            assert "Criteri e Budget Metodo" in report_check["groups"], f"Gruppo Criteri e Budget Metodo mancante: {report_check}"
+            assert not report_check["hasForbiddenPdfGlyphs"], "Trovati caratteri non sicuri per jsPDF nel report"
+
+            # Export Esteso: PDF, Excel e Word
+            with page.expect_download(timeout=15000) as rep_pdf_dl:
+                page.click("#btn-export-pdf")
+            pdf_bytes = Path(rep_pdf_dl.value.path()).read_bytes()
+            assert pdf_bytes.startswith(b"%PDF-") and len(pdf_bytes) > 2500, "PDF esteso non valido o vuoto"
+
+            with page.expect_download(timeout=15000) as rep_xlsx_dl:
+                page.click("#btn-export-excel")
+            xlsx_path = Path(rep_xlsx_dl.value.path())
+            ext_sheets = read_xlsx_sheets_text(xlsx_path)
+            assert "Criteri e Budget Metodo" in ext_sheets, f"Sheet Criteri mancante in Excel Esteso: {list(ext_sheets)}"
+            assert "Campione_SNPA_Test" in ext_sheets, f"Sheet campione mancante in Excel Esteso: {list(ext_sheets)}"
+            budget_sheet_text = ext_sheets["Criteri e Budget Metodo"]
+            sample_sheet_text = ext_sheets["Campione_SNPA_Test"]
+            assert "Norma / Riferimento Ufficiale" in budget_sheet_text and "Margine Residuo Preparazione" in budget_sheet_text, (
+                f"Contenuto Criteri/Budget mancante in Excel Esteso: {budget_sheet_text}"
+            )
+            assert "Idoneità Metodo e SNPA" in sample_sheet_text and "Congruenza incertezza (SNPA 34/2021 All. 3)" in sample_sheet_text, (
+                f"Contenuto Idoneità/SNPA mancante in Excel Esteso: {sample_sheet_text}"
+            )
+
+            with page.expect_download(timeout=15000) as rep_docx_dl:
+                page.click("#btn-export-word")
+            docx_path = Path(rep_docx_dl.value.path())
+            with zipfile.ZipFile(docx_path, "r") as zf:
+                doc_xml = zf.read("word/document.xml").decode("utf-8", errors="ignore")
+            assert "Norma / Riferimento Ufficiale" in doc_xml and "Idoneità Metodo e SNPA" in doc_xml, (
+                "Sezioni Criteri/SNPA mancanti nel file Word (.docx)"
+            )
+
+            # Export Esteso raggruppato per Caratteristica -> verifica fogli Excel distinti senza collisione nomi
+            page.click("#report-group-by-feature")
+            with page.expect_download(timeout=15000) as rep_feat_xlsx_dl:
+                page.click("#btn-export-excel")
+            feat_sheets = read_xlsx_sheet_names(Path(rep_feat_xlsx_dl.value.path()))
+            assert "Criteri e Budget Metodo" in feat_sheets and "Idoneità Metodo e SNPA" in feat_sheets, (
+                f"Fogli per caratteristica mancanti: {feat_sheets}"
+            )
+
+            # Export Compatto (PDF + Excel): verifica nuove colonne e blocco budget
+            page.click("#report-group-by-sample")
+            page.click("#report-representation-compact")
+            with page.expect_download(timeout=15000) as rep_cmp_pdf_dl:
+                page.click("#btn-export-pdf")
+            assert Path(rep_cmp_pdf_dl.value.path()).read_bytes().startswith(b"%PDF-"), "PDF compatto non valido"
+
+            with page.expect_download(timeout=15000) as rep_cmp_xlsx_dl:
+                page.click("#btn-export-excel")
+            cmp_sheets = read_xlsx_sheets_text(Path(rep_cmp_xlsx_dl.value.path()))
+            assert "Criteri e Budget Metodo" in cmp_sheets and "Report Compatto per Campione" in cmp_sheets, (
+                f"Fogli Report Compatto mancanti: {list(cmp_sheets)}"
+            )
+            cmp_text = cmp_sheets["Report Compatto per Campione"]
+            for col in ("Giudizio Metodo", "Congruenza SNPA", "u_SNPA Target (%)", "Sensibilità LOQ", "IDONEO"):
+                assert col in cmp_text, f"Dato '{col}' mancante in Excel Compatto: {cmp_text}"
+            print("  OK - Report Esteso e Compatto (PDF, Excel, Word) con Criteri Metodo, Budget e SNPA verificati.")
+
+            # 10. Verifica assenza errori JavaScript e richieste esterne
+            print("[10/10] Verifica assenza errori JavaScript e isolamento offline...")
             assert len(blocked_external_requests) == 0, (
                 f"Richieste esterne rilevate durante i test: {blocked_external_requests}"
             )
@@ -1305,5 +1494,7 @@ if __name__ == "__main__":
     try:
         sys.exit(run_checks())
     except Exception as exc:
+        import traceback
+        traceback.print_exc()
         print(f"\nERRORE NELLA VERIFICA AUTOMATICA: {exc}", file=sys.stderr)
         sys.exit(1)
