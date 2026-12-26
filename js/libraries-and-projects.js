@@ -1569,7 +1569,22 @@ async function handleFileLoad(event) {
             });
 
             // Compatibility checks
-            if (!appState.reportSettings) appState.reportSettings = getInitialAppState().reportSettings;
+            const defaultReportSettings = getInitialAppState().reportSettings;
+            if (!appState.reportSettings) {
+                appState.reportSettings = defaultReportSettings;
+            } else {
+                appState.reportSettings.grouping = appState.reportSettings.grouping || defaultReportSettings.grouping;
+                appState.reportSettings.representation = appState.reportSettings.representation || defaultReportSettings.representation;
+                const loadedSelections = appState.reportSettings.selections || {};
+                const mergedSelections = {};
+                Object.keys(defaultReportSettings.selections).forEach(secKey => {
+                    mergedSelections[secKey] = {
+                        ...defaultReportSettings.selections[secKey],
+                        ...(loadedSelections[secKey] || {})
+                    };
+                });
+                appState.reportSettings.selections = mergedSelections;
+            }
             if (!appState.validation) appState.validation = getInitialAppState().validation;
             if (!appState.libraries.methods) appState.libraries.methods = deepCopy(DEFAULT_METHODS_LIBRARY);
             if (typeof appState.ui.showGuaranteedUncertainty === 'undefined') appState.ui.showGuaranteedUncertainty = false; // Aggiunge se non esiste
