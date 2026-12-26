@@ -28,6 +28,7 @@
                 <div id="file-status-container" class="mt-3 flex flex-wrap items-center gap-2">
                     <span id="file-status-text" class="text-sm font-medium text-gray-500 bg-gray-100 py-1 px-3 rounded-full">Nessun progetto caricato</span>
                     <span id="autosave-status-text" class="text-xs text-gray-500 hidden"></span>
+                    <span id="library-sync-pill" class="hidden"></span>
                 </div>
             </div>
             <!-- Nuovo Menu File -->
@@ -314,10 +315,14 @@
                         </div>
                     </div>
 
+                    <!-- Banner aggiornamento metodi predefiniti + Pannello Archivio Master Condiviso -->
+                    <div id="preset-methods-update-banner" class="hidden mb-4"></div>
+                    <div id="library-master-sync-panel" class="mb-5"></div>
+
                     <!-- Pulsanti Import/Export -->
-                    <div class="flex items-center space-x-4 mb-6">
-                        <button id="btn-import-libraries" class="bg-blue-600 text-white font-semibold py-2 px-4 rounded-lg shadow-md hover:bg-blue-700 transition">Importa Libreria (.json)</button>
-                        <button id="btn-export-libraries" class="bg-green-600 text-white font-semibold py-2 px-4 rounded-lg shadow-md hover:bg-green-700 transition">Esporta Libreria (.json)</button>
+                    <div class="flex flex-wrap items-center gap-3 mb-6">
+                        <button id="btn-import-libraries" class="bg-blue-600 text-white font-semibold py-2 px-4 rounded-lg shadow-md hover:bg-blue-700 transition">Importa Archivio (.json)</button>
+                        <button id="btn-export-libraries" class="bg-green-600 text-white font-semibold py-2 px-4 rounded-lg shadow-md hover:bg-green-700 transition">Esporta Archivio (.json)</button>
                         <input type="file" id="import-libraries-input" class="hidden" accept=".json">
                     </div>
 
@@ -819,6 +824,7 @@
     <script src="js/statistics.js"></script>
     <script src="js/state-and-utils.js"></script>
     <script src="js/method-performance.js"></script>
+    <script src="js/library-sync.js"></script>
     <script src="js/render.js"></script>
     <script src="js/calculations.js"></script>
     <script src="js/libraries-and-projects.js"></script>

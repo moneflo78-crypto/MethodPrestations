@@ -17,6 +17,13 @@
 // --- MAIN APP SETUP ---
 function main() {
     actionLoadLibraries();
+    if (typeof initLibrarySyncOnStartup === 'function') {
+        initLibrarySyncOnStartup().catch(err => console.warn('Sync startup check:', err));
+    }
+    const syncPill = document.getElementById('library-sync-pill');
+    if (syncPill) {
+        syncPill.addEventListener('click', () => actionSwitchTab('librerie'));
+    }
     renderRecentFiles();
     setupReportEventListeners();
     if (typeof setupCalibrationAtlasEventListeners === 'function') {

@@ -56,10 +56,21 @@ async function actionAddGlassware() {
 
 function actionExportLibraries() {
     try {
-        const librariesString = JSON.stringify(appState.libraries, null, 2);
+        const payload = typeof prepareMasterArchivePayload === 'function'
+            ? prepareMasterArchivePayload()
+            : deepCopy(appState.libraries);
+        if (typeof ensureArchiveMetadata === 'function') {
+            ensureArchiveMetadata(payload);
+        }
+        if (!payload.revision) payload.revision = new Date().toISOString();
+        if (!payload.revisionNumber || payload.revisionNumber < 1) payload.revisionNumber = 1;
+        appState.libraries = payload;
+        actionSaveLibraries();
+
+        const librariesString = JSON.stringify(payload, null, 2);
         const blob = new Blob([librariesString], { type: 'application/json' });
         const now = new Date();
-        const fileName = `unccalib_librerie_${now.getFullYear()}${(now.getMonth() + 1).toString().padStart(2, '0')}${now.getDate().toString().padStart(2, '0')}.json`;
+        const fileName = `unccalib_archivio_lab_rev${payload.revisionNumber}_${now.getFullYear()}${(now.getMonth() + 1).toString().padStart(2, '0')}${now.getDate().toString().padStart(2, '0')}.json`;
 
         const link = document.createElement('a');
         link.href = URL.createObjectURL(blob);
@@ -68,6 +79,14 @@ function actionExportLibraries() {
         link.click();
         document.body.removeChild(link);
         URL.revokeObjectURL(link.href);
+
+        if (typeof markLibrariesExportedOrSynced === 'function') {
+            markLibrariesExportedOrSynced(payload, 'export');
+        }
+        if (typeof renderMasterSyncStatusUI === 'function') {
+            renderMasterSyncStatusUI();
+        }
+        showToast(`Archivio Unico esportato (Rev. ${payload.revisionNumber}).`, 'success');
     } catch (e) {
         console.error('Failed to export libraries:', e);
         showToast('Esportazione fallita. Controlla la console per i dettagli.', 'error');
@@ -79,16 +98,13 @@ function actionImportLibraries(event) {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = async (e) => {
         try {
             const loadedLibraries = JSON.parse(e.target.result);
 
-            // Basic validation and Merge Logic
-            if (loadedLibraries && loadedLibraries.glassware && loadedLibraries.pipettes) {
-                // Preserva le sezioni mancanti nel file importato (es. bilance o metodi da vecchi export)
-                // fondendole con i dati correnti.
-
-                // Sezioni che vogliamo garantire esistano
+            if (typeof openArchiveComparisonModal === 'function') {
+                await openArchiveComparisonModal(loadedLibraries, file.name, { isMasterFile: false });
+            } else if (loadedLibraries && loadedLibraries.glassware && loadedLibraries.pipettes) {
                 const ensureSection = (key, defaultVal) => {
                     if (!loadedLibraries[key]) {
                         console.warn(`Sezione '${key}' mancante nell'importazione. Mantengo i dati correnti.`);
@@ -99,12 +115,11 @@ function actionImportLibraries(event) {
 
                 const mergedLibraries = {
                     ...loadedLibraries,
-                    glassware: loadedLibraries.glassware, // Sempre presente (validato sopra)
-                    pipettes: loadedLibraries.pipettes,   // Sempre presente (validato sopra)
+                    glassware: loadedLibraries.glassware,
+                    pipettes: loadedLibraries.pipettes,
                     balances: ensureSection('balances', deepCopy(DEFAULT_BALANCES_LIBRARY)),
                     methods: ensureSection('methods', deepCopy(DEFAULT_METHODS_LIBRARY)),
                     calibrationAtlas: ensureSection('calibrationAtlas', deepCopy(DEFAULT_CALIBRATION_ATLAS)),
-                    // Mantieni la revisione del file importato se esiste, altrimenti aggiornala
                     revision: loadedLibraries.revision || new Date().toISOString()
                 };
                 if (!mergedLibraries.calibrationAtlas || !Array.isArray(mergedLibraries.calibrationAtlas.assets)) {
@@ -113,10 +128,7 @@ function actionImportLibraries(event) {
 
                 appState.libraries = mergedLibraries;
                 setDirty();
-
-                // Aggiorna anche la revisione corrente per riflettere l'operazione di merge
                 updateLibraryRevision();
-
                 render();
                 showToast('Librerie importate con successo!', 'success');
             } else {
@@ -144,13 +156,23 @@ function actionSaveLibraries() {
 }
 
 /**
- * Aggiorna il timestamp di revisione delle librerie e le salva.
- * Va chiamato dopo ogni modifica a una qualsiasi libreria.
+ * Aggiorna il timestamp e il numero di revisione delle librerie e le salva.
+ * Va chiamato dopo ogni modifica a una qualsiasi libreria o all'Atlante.
  */
 function updateLibraryRevision() {
     appState.libraries.revision = new Date().toISOString();
+    appState.libraries.revisionNumber = (Number(appState.libraries.revisionNumber) || 0) + 1;
+    if (typeof getCurrentOperatorLabel === 'function') {
+        const op = getCurrentOperatorLabel();
+        if (op) appState.libraries.modifiedBy = op;
+    }
+    if (typeof markLibrariesModifiedLocally === 'function') {
+        markLibrariesModifiedLocally();
+    }
     actionSaveLibraries();
-    // Non è necessario chiamare render() qui perché le funzioni chiamanti lo fanno già.
+    if (typeof renderMasterSyncStatusUI === 'function') {
+        renderMasterSyncStatusUI();
+    }
 }
 
 function actionLoadLibraries() {
@@ -160,9 +182,9 @@ function actionLoadLibraries() {
             const loadedLibraries = JSON.parse(librariesString);
             // Validazione robusta e retrocompatibilità
             if (loadedLibraries && loadedLibraries.glassware && loadedLibraries.pipettes) {
-                // Se la libreria dei metodi non esiste nei dati salvati, la inizializza.
                 if (!loadedLibraries.methods) {
                     loadedLibraries.methods = deepCopy(DEFAULT_METHODS_LIBRARY);
+                    loadedLibraries.presetMethodsVersion = typeof PRESET_METHODS_VERSION === 'number' ? PRESET_METHODS_VERSION : 2;
                 }
                 if (!loadedLibraries.balances) {
                     loadedLibraries.balances = deepCopy(DEFAULT_BALANCES_LIBRARY);
@@ -176,6 +198,10 @@ function actionLoadLibraries() {
                     if (!loadedLibraries.glassware[key]) {
                         loadedLibraries.glassware[key] = deepCopy(DEFAULT_GLASSWARE_LIBRARY[key]);
                     }
+                }
+
+                if (typeof ensureArchiveMetadata === 'function') {
+                    ensureArchiveMetadata(loadedLibraries);
                 }
 
                 appState.libraries = loadedLibraries;

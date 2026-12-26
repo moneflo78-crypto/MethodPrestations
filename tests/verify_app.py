@@ -1174,8 +1174,106 @@ def run_checks() -> int:
             )
             print("  OK - Criteri Generali Metodi (PMC/SNPA 34/2021), LOQ 30% VL, Congruenza e Correlazione Budget verificati.")
 
-            # 8. Verifica assenza errori JavaScript e richieste esterne
-            print("[8/8] Verifica assenza errori JavaScript e isolamento offline...")
+            # 8. Verifica Tappa 1: Fosforo totale (metodo_PO4), riallineamento sicuro metodi e protezione anti-file-vecchio/merge
+            print("[8/9] Verifica Tappa 1: metodo_PO4, riallineamento metodi predefiniti e Archivio Unico...")
+            po4_info = page.evaluate("""() => {
+                const m = appState.libraries.methods['metodo_PO4'];
+                const p = getMethodPerformance('metodo_PO4', m);
+                const bannerHidden = document.getElementById('preset-methods-update-banner').classList.contains('hidden');
+                return { name: m?.name, cv_perc: m?.cv_perc, rangeMin: p?.rangeMin, rangeMax: p?.rangeMax, cvMax: p?.cvMax, bannerHidden };
+            }""")
+            assert po4_info["name"] == "Fosforo totale / Fosfati (Sonda Spettrofotometrica)", f"Nome PO4 errato: {po4_info}"
+            assert po4_info["rangeMin"] == 0.005 and po4_info["rangeMax"] == 0.8, f"Range ISO 6878 PO4 errato: {po4_info}"
+            assert po4_info["cv_perc"] == 5.0 and po4_info["cvMax"] == 5.0, f"CV PO4 errato: {po4_info}"
+            assert po4_info["bannerHidden"] is True, "Su avvio pulito il banner aggiornamento metodi deve restare nascosto."
+
+            # Simula archivio vecchio in localStorage con vetreria custom + scheda Atlante custom
+            page.evaluate("""() => {
+                const oldLib = deepCopy(appState.libraries);
+                oldLib.presetMethodsVersion = 1;
+                oldLib.revisionNumber = 4;
+                oldLib.revision = '2026-12-20T10:00:00.000Z';
+                oldLib.methods['metodo_PO4'].name = 'Fosfati (Vecchio)';
+                oldLib.methods['metodo_PO4'].cv_perc = 10.0;
+                oldLib.methods['metodo_PO4'].performance.cvMax = 10.0;
+                oldLib.glassware['Matraccio Custom 75 mL'] = { volume: 75, uncertainty: 0.08 };
+                oldLib.calibrationAtlas.assets.push({
+                    id: 'asset-sync-test',
+                    category: 'crm',
+                    code: 'CRM-SYNC-01',
+                    name: 'CRM Test Sync',
+                    certificates: [{ id: 'cert-sync-1', certificateNumber: 'CERT-100', issueDate: '2026-01-10', expiryDate: '2027-01-10' }],
+                    updatedAt: '2026-12-20T10:00:00.000Z'
+                });
+                localStorage.setItem('unccalib_libraries', JSON.stringify(oldLib));
+                actionLoadLibraries();
+                render();
+            }""")
+
+            page.click("#tab-librerie")
+            page.locator("#preset-methods-update-banner").wait_for(state="visible", timeout=5000)
+            page.click("#btn-sync-preset-methods-banner")
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            page.locator("#form-modal-footer button[data-confirm='true']").click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
+            after_preset_sync = page.evaluate("""() => {
+                const lib = appState.libraries;
+                const po4 = lib.methods['metodo_PO4'];
+                const perf = getMethodPerformance('metodo_PO4', po4);
+                return {
+                    presetVer: lib.presetMethodsVersion,
+                    revNum: lib.revisionNumber,
+                    po4Name: po4.name,
+                    po4Cv: perf.cvMax,
+                    customGlasswareKept: Boolean(lib.glassware['Matraccio Custom 75 mL']),
+                    atlasKept: lib.calibrationAtlas.assets.some(a => a.code === 'CRM-SYNC-01')
+                };
+            }""")
+            assert after_preset_sync["presetVer"] == 2 and after_preset_sync["revNum"] >= 5, f"Revisione non aggiornata: {after_preset_sync}"
+            assert after_preset_sync["po4Name"] == "Fosforo totale / Fosfati (Sonda Spettrofotometrica)" and after_preset_sync["po4Cv"] == 5.0
+            assert after_preset_sync["customGlasswareKept"] and after_preset_sync["atlasKept"], f"Dati utente persi nel riallineamento: {after_preset_sync}"
+
+            # Test blocco anti-file-vecchio + Unione Intelligente senza duplicati Atlante
+            page.evaluate("""() => {
+                const olderIncoming = deepCopy(appState.libraries);
+                olderIncoming.revisionNumber = 2;
+                olderIncoming.revision = '2026-12-01T09:00:00.000Z';
+                olderIncoming.modifiedBy = 'Collega B';
+                olderIncoming.glassware['Matraccio Vecchio File 30 mL'] = { volume: 30, uncertainty: 0.05 };
+                const crm = olderIncoming.calibrationAtlas.assets.find(a => a.code === 'CRM-SYNC-01');
+                crm.certificates.push({ id: 'cert-sync-dup', certificateNumber: 'CERT-100', issueDate: '2026-01-10', expiryDate: '2027-01-10' });
+                crm.certificates.push({ id: 'cert-sync-2', certificateNumber: 'CERT-200', issueDate: '2026-06-15', expiryDate: '2027-06-15' });
+                window.__tappa1MergePromise = openArchiveComparisonModal(olderIncoming, 'vecchio_archivio.json');
+            }""")
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            cmp_txt = page.locator("#form-modal-body").inner_text()
+            assert "File più vecchio di quello aperto" in cmp_txt, f"Avviso anti-file-vecchio mancante: {cmp_txt}"
+            page.locator("input[name='archive-import-mode'][value='merge']").check()
+            page.locator("#form-modal-footer button[data-confirm='true']").click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
+            after_merge = page.evaluate("""async () => {
+                const res = await window.__tappa1MergePromise;
+                const lib = appState.libraries;
+                const crm = lib.calibrationAtlas.assets.find(a => a.code === 'CRM-SYNC-01');
+                const pillText = document.getElementById('library-sync-pill').innerText;
+                return {
+                    mode: res.mode,
+                    hasLocalGlass: Boolean(lib.glassware['Matraccio Custom 75 mL']),
+                    hasIncomingGlass: Boolean(lib.glassware['Matraccio Vecchio File 30 mL']),
+                    certCount: crm ? crm.certificates.length : 0,
+                    pillText
+                };
+            }""")
+            assert after_merge["mode"] == "merge", f"Mode merge errato: {after_merge}"
+            assert after_merge["hasLocalGlass"] and after_merge["hasIncomingGlass"], f"Vetreria persa nel merge: {after_merge}"
+            assert after_merge["certCount"] == 2, f"Certificati non deduplicati nel merge (attesi 2, trovati {after_merge['certCount']})"
+            assert "Modifiche non salvate" in after_merge["pillText"], f"Pillola modifiche non salvate assente: {after_merge}"
+            print("  OK - metodo_PO4, riallineamento metodi predefiniti, avviso file vecchio e merge Atlante verificati.")
+
+            # 9. Verifica assenza errori JavaScript e richieste esterne
+            print("[9/9] Verifica assenza errori JavaScript e isolamento offline...")
             assert len(blocked_external_requests) == 0, (
                 f"Richieste esterne rilevate durante i test: {blocked_external_requests}"
             )

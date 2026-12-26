@@ -46,6 +46,8 @@ function renderVersionInfo() {
 
     const libraryRevisionContainer = document.getElementById('library-revision-container');
     if (libraryRevisionContainer) {
+        const revNum = Number(appState.libraries.revisionNumber) || 0;
+        const opSuffix = appState.libraries.modifiedBy ? ` (${escapeHtml(appState.libraries.modifiedBy)})` : '';
         if (appState.libraries.revision) {
             const revisionDate = new Date(appState.libraries.revision);
             const formattedDate = revisionDate.toLocaleString('it-IT', {
@@ -53,14 +55,18 @@ function renderVersionInfo() {
                 timeStyle: 'short'
             });
             libraryRevisionContainer.innerHTML = `
-                <span class="text-xs text-gray-500">Ultima Modifica Librerie:</span>
-                <span class="block text-sm font-semibold text-gray-700">${formattedDate}</span>
+                <span class="text-xs text-gray-500">Ultima Modifica Archivio:</span>
+                <span class="block text-sm font-semibold text-gray-700">${revNum > 0 ? `Rev. ${revNum} · ` : ''}${formattedDate}${opSuffix}</span>
             `;
         } else {
             libraryRevisionContainer.innerHTML = `
                  <span class="text-xs text-gray-500">Nessuna revisione registrata.</span>
             `;
         }
+    }
+
+    if (typeof renderMasterSyncStatusUI === 'function') {
+        renderMasterSyncStatusUI();
     }
 }
 
