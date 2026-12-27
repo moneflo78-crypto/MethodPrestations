@@ -362,7 +362,8 @@ function getInitialAppState() {
             pipettes: deepCopy(DEFAULT_PIPETTE_LIBRARY),
             balances: deepCopy(DEFAULT_BALANCES_LIBRARY),
             methods: deepCopy(DEFAULT_METHODS_LIBRARY),
-            calibrationAtlas: deepCopy(DEFAULT_CALIBRATION_ATLAS)
+            calibrationAtlas: deepCopy(DEFAULT_CALIBRATION_ATLAS),
+            iqcCharts: []
         },
         calibration: {
             max_rsd_icv: null, // NUOVO CAMPO OPZIONALE

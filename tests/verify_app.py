@@ -1634,8 +1634,158 @@ def run_checks() -> int:
             )
             print("  OK - Soglie budget 1/5 e 1/3 u_target (bilance, pipette, vetreria) e avvisi non bloccanti Atlante verificati.")
 
-            # 11. Verifica assenza errori JavaScript e richieste esterne
-            print("[11/11] Verifica assenza errori JavaScript e isolamento offline...")
+            # 11. Verifica Tappa 4: Carte di Controllo IQC offline + integrazione Archivio Unico
+            print("[11/12] Verifica Tappa 4 (Carte di Controllo IQC SVG, regole Westgard, export e Archivio Unico)...")
+            page.evaluate("() => document.querySelectorAll('#toast-container .toast-item').forEach(el => el.remove())")
+            page.click("#tab-librerie")
+            page.click("#subtab-carte-iqc")
+            page.locator("#subcontent-carte-iqc [data-iqc-action='new-chart']").first.click()
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            page.fill("#iqc-f-code", "IQC-CR6-REC")
+            page.select_option("#iqc-f-type", "recovery")
+            page.select_option("#iqc-f-method", "metodo_CrVI")
+            page.click("#iqc-btn-prefill-method")
+            assert page.input_value("#iqc-f-cl-cust") == "100" and page.input_value("#iqc-f-lcl") == "80" and page.input_value("#iqc-f-ucl") == "120", (
+                "Precompilazione limiti Recupero % dal metodo Cromo VI non riuscita"
+            )
+            page.locator("#form-modal-footer button[data-confirm='true']").click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
+            # Aggiunge un punto tramite modale UI e poi verifica regole Westgard / Nelson e grafico SVG
+            page.evaluate("() => document.querySelectorAll('#toast-container .toast-item').forEach(el => el.remove())")
+            page.locator("#subcontent-carte-iqc [data-iqc-action='add-point']").first.click()
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            page.fill("#iqc-pt-date", "2026-12-01")
+            page.fill("#iqc-pt-value", "99.5")
+            page.fill("#iqc-pt-batch", "BATCH-01")
+            page.locator("#form-modal-footer button[data-confirm='true']").click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
+            # Verifica regole Shewhart/Westgard (avviso 2s, regola 2-2s, regola 1 > 3s, regola 3 7-x) e SVG
+            iqc_rules = page.evaluate("""() => {
+                const ch = ensureIqcCharts().find(c => c.code === 'IQC-CR6-REC');
+                ch.points.push(
+                    { id: 'pt2', date: '2026-12-02', value: 116.5, batchRef: 'BATCH-02', createdAt: '2026-12-02T10:00:00Z' },
+                    { id: 'pt3', date: '2026-12-03', value: 117.2, batchRef: 'BATCH-03', createdAt: '2026-12-03T10:00:00Z' },
+                    { id: 'pt4', date: '2026-12-04', value: 123.0, batchRef: 'BATCH-04', createdAt: '2026-12-04T10:00:00Z' }
+                );
+                const ev = evaluateIqcChart(ch);
+                renderIqcChartsSection();
+
+                // Test carta statistica con 7 punti consecutivi sopra CL (Regola 3)
+                const statChart = {
+                    id: 'iqc_stat_test',
+                    code: 'IQC-STAT',
+                    chartType: 'shewhart_mean',
+                    limitMode: 'statistical',
+                    targetCenter: 10.0,
+                    sigmaRef: 0.5,
+                    points: [1, 2, 3, 4, 5, 6, 7].map(i => ({ id: `sp${i}`, date: `2026-12-0${i}`, value: 10.2 }))
+                };
+                const evStat = evaluateIqcChart(statChart);
+                const svgEl = document.querySelector('#iqc-svg-wrapper svg');
+                return {
+                    ptStatuses: ev.points.map(p => p.status),
+                    pt2Rules: ev.points[2].violatedRules,
+                    pt3Rules: ev.points[3].violatedRules,
+                    statLastStatus: evStat.points[6].status,
+                    statLastRules: evStat.points[6].violatedRules,
+                    hasSvg: Boolean(svgEl),
+                    circleCount: svgEl ? svgEl.querySelectorAll('circle').length : 0
+                };
+            }""")
+            assert iqc_rules["ptStatuses"] == ["in_control", "warning", "out_of_control", "out_of_control"], f"Esiti regole errati: {iqc_rules}"
+            assert any("2-2s" in r for r in iqc_rules["pt2Rules"]), f"Regola 2-2s non attivata: {iqc_rules['pt2Rules']}"
+            assert any("Regola 1" in r for r in iqc_rules["pt3Rules"]), f"Regola 1 non attivata: {iqc_rules['pt3Rules']}"
+            assert iqc_rules["statLastStatus"] == "warning" and any("7 punti" in r for r in iqc_rules["statLastRules"]), f"Regola 3 (7-x) non attivata: {iqc_rules}"
+            assert iqc_rules["hasSvg"] and iqc_rules["circleCount"] == 4, f"SVG IQC non renderizzato correttamente: {iqc_rules}"
+
+            # Verifica export SVG, Excel e PDF offline della carta IQC
+            page.evaluate("() => document.querySelectorAll('#toast-container .toast-item').forEach(el => el.remove())")
+            with page.expect_download(timeout=15000) as iqc_svg_dl:
+                page.locator("#subcontent-carte-iqc [data-iqc-action='export-svg']").first.click()
+            svg_text = Path(iqc_svg_dl.value.path()).read_text(encoding="utf-8")
+            assert "<svg" in svg_text and "UCL: 120" in svg_text, "Export SVG Carta IQC non valido"
+
+            with page.expect_download(timeout=15000) as iqc_xlsx_dl:
+                page.locator("#subcontent-carte-iqc [data-iqc-action='export-excel']").first.click()
+            iqc_sheets = read_xlsx_sheets_text(Path(iqc_xlsx_dl.value.path()))
+            assert "Riepilogo_Carta_IQC" in iqc_sheets and "Punti_QC" in iqc_sheets, f"Fogli Excel IQC mancanti: {list(iqc_sheets)}"
+            assert "BATCH-04" in iqc_sheets["Punti_QC"] and "FUORI CONTROLLO" in iqc_sheets["Punti_QC"]
+
+            with page.expect_download(timeout=15000) as iqc_pdf_dl:
+                page.locator("#subcontent-carte-iqc [data-iqc-action='export-pdf']").first.click()
+            assert Path(iqc_pdf_dl.value.path()).read_bytes().startswith(b"%PDF-"), "PDF Carta IQC non valido"
+
+            # Registrazione rapida da campione elaborato -> Carta IQC
+            page.evaluate("""() => {
+                appState.project.method = 'metodo_CrVI';
+                appState.samples = [{
+                    id: 101,
+                    name: 'QC_CrVI_Sample',
+                    mode: 'standard',
+                    unit: 'µg/L',
+                    expectedValue: 5.0,
+                    rawData: '5.05\\n5.10\\n5.00',
+                    balanceId: Object.keys(appState.libraries.balances)[0],
+                    glasswareId: Object.keys(appState.libraries.glassware)[0]
+                }];
+                appState.results = {
+                    101: {
+                        originalData: [5.05, 5.10, 5.00],
+                        statistics: { mean: 5.05, stdDev: 0.05, cv_percent: 0.99, recovery: 101.0 }
+                    }
+                };
+                appState.treatments = [];
+                appState.spikeUncertainty = { useCommonReferenceMaterial: false, commonReferenceMaterial: {} };
+                document.querySelectorAll('#toast-container .toast-item').forEach(el => el.remove());
+            }""")
+            page.click("#tab-estesa")
+            page.locator("#extended-uncertainty-container button:has-text('QC_CrVI_Sample')").click()
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            assert page.input_value("#iqc-quick-val") == "101", f"Valore suggerito errato: {page.input_value('#iqc-quick-val')}"
+            page.locator("#form-modal-footer button[data-confirm='true']").click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
+            # Verifica persistenza in localStorage + Smart Merge Archivio Unico anti-duplicati per IQC
+            page.evaluate("""() => {
+                actionSaveLibraries();
+                isDirty = false;
+                localStorage.removeItem('unccalib_autosave_draft');
+            }""")
+            page.reload(wait_until="networkidle", timeout=60000)
+            page.evaluate("""() => {
+                const incomingArchive = deepCopy(appState.libraries);
+                incomingArchive.revisionNumber = (Number(incomingArchive.revisionNumber) || 1) + 1;
+                incomingArchive.modifiedBy = 'Collega C';
+                const ch = incomingArchive.iqcCharts.find(c => c.code === 'IQC-CR6-REC');
+                // 1 punto duplicato (BATCH-01) + 1 punto nuovo (BATCH-COL-05)
+                ch.points.push({ id: 'pt_col_dup', date: '2026-12-01', value: 99.5, batchRef: 'BATCH-01' });
+                ch.points.push({ id: 'pt_col_new', date: '2026-12-10', value: 100.8, batchRef: 'BATCH-COL-05' });
+                window.__t4MergePromise = openArchiveComparisonModal(incomingArchive, 'archivio_collega_iqc.json');
+            }""")
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            cmp_html = page.locator("#form-modal-body").inner_text()
+            assert "Carte di Controllo IQC" in cmp_html, f"Riga IQC mancante nel confronto Archivio Unico: {cmp_html}"
+            page.locator("input[name='archive-import-mode'][value='merge']").check()
+            page.locator("#form-modal-footer button[data-confirm='true']").click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
+            after_t4_merge = page.evaluate("""async () => {
+                await window.__t4MergePromise;
+                const ch = ensureIqcCharts().find(c => c.code === 'IQC-CR6-REC');
+                return {
+                    count: ch ? ch.points.length : 0,
+                    batches: ch ? ch.points.map(p => p.batchRef) : []
+                };
+            }""")
+            assert after_t4_merge["count"] == 6 and "BATCH-COL-05" in after_t4_merge["batches"], (
+                f"Merge deduplicato IQC errato (attesi 6 punti senza duplicare BATCH-01): {after_t4_merge}"
+            )
+            print("  OK - Carte IQC (SVG, Westgard/Nelson, Excel/PDF, registrazione rapida e merge Archivio Unico) verificate.")
+
+            # 12. Verifica assenza errori JavaScript e richieste esterne
+            print("[12/12] Verifica assenza errori JavaScript e isolamento offline...")
             assert len(blocked_external_requests) == 0, (
                 f"Richieste esterne rilevate durante i test: {blocked_external_requests}"
             )

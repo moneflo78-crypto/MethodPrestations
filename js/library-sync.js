@@ -97,6 +97,9 @@ function ensureArchiveMetadata(lib) {
             lib.calibrationAtlas.criteriaProfiles = deepCopy(DEFAULT_ATLAS_CRITERIA_PROFILES);
         }
     }
+    if (!Array.isArray(lib.iqcCharts)) {
+        lib.iqcCharts = [];
+    }
     return lib;
 }
 
@@ -134,7 +137,8 @@ function computeArchiveContentFingerprint(lib) {
         pipettes: lib.pipettes || {},
         balances: lib.balances || {},
         methods: lib.methods || {},
-        calibrationAtlas: lib.calibrationAtlas || {}
+        calibrationAtlas: lib.calibrationAtlas || {},
+        iqcCharts: Array.isArray(lib.iqcCharts) ? lib.iqcCharts : []
     };
     const str = canonicalStringifyForFingerprint(core);
     // Hash veloce FNV-1a a 32 bit + lunghezza (usato solo per rilevare differenze di contenuto)
@@ -490,6 +494,51 @@ function analyzeArchiveComparison(localLibRaw, incomingLibRaw) {
         return !incomingAssetKeys.has(lk) && !incomingAssets.some(ia => ia.id === a.id);
     }).length;
 
+    const localCharts = Array.isArray(localLib.iqcCharts) ? localLib.iqcCharts : [];
+    const incomingCharts = Array.isArray(incomingLib.iqcCharts) ? incomingLib.iqcCharts : [];
+    const buildChartKey = (c) => {
+        const code = String(c?.code || '').trim().toLowerCase();
+        return code ? `code::${code}` : (c?.id ? `id::${c.id}` : '');
+    };
+    const buildPtKey = (pt) => {
+        const d = String(pt?.date || '').trim();
+        const v = String(pt?.value ?? '').trim();
+        const b = String(pt?.batchRef || '').trim().toLowerCase();
+        return (d && v !== '') ? `pt::${d}::${v}::${b}` : (pt?.id ? `id::${pt.id}` : '');
+    };
+    const localChartMap = new Map();
+    localCharts.forEach(c => {
+        if (c?.id) localChartMap.set(`id:${c.id}`, c);
+        const ck = buildChartKey(c);
+        if (ck) localChartMap.set(`ck:${ck}`, c);
+    });
+    const incomingChartKeys = new Set(incomingCharts.map(buildChartKey).filter(Boolean));
+    let iqcAdded = 0;
+    let iqcUpdated = 0;
+    let iqcNewPoints = 0;
+    incomingCharts.forEach(incC => {
+        const match = (incC?.id && localChartMap.get(`id:${incC.id}`)) || localChartMap.get(`ck:${buildChartKey(incC)}`);
+        if (!match) {
+            iqcAdded += 1;
+            iqcNewPoints += Array.isArray(incC?.points) ? incC.points.length : 0;
+        } else {
+            if (canonicalStringifyForFingerprint(match) !== canonicalStringifyForFingerprint(incC)) {
+                iqcUpdated += 1;
+            }
+            const existingPtKeys = new Set((match.points || []).map(p => buildPtKey(p) || p.id));
+            (incC.points || []).forEach(p => {
+                const pk = buildPtKey(p) || p.id;
+                if (!existingPtKeys.has(pk) && !(p?.id && (match.points || []).some(mp => mp.id === p.id))) {
+                    iqcNewPoints += 1;
+                }
+            });
+        }
+    });
+    const iqcOnlyLocal = localCharts.filter(c => {
+        const ck = buildChartKey(c);
+        return (!ck || !incomingChartKeys.has(ck)) && !incomingCharts.some(ic => ic.id === c.id);
+    }).length;
+
     return {
         identicalContent,
         incomingAgeRelation,
@@ -513,9 +562,84 @@ function analyzeArchiveComparison(localLibRaw, incomingLibRaw) {
             pipettes: countDiffSectionKeys(localLib.pipettes, incomingLib.pipettes),
             balances: countDiffSectionKeys(localLib.balances, incomingLib.balances),
             methods: countDiffSectionKeys(localLib.methods, incomingLib.methods),
-            atlas: { added: atlasAdded, updated: atlasUpdated, onlyLocal: atlasOnlyLocal, newCerts: newCertsCount }
+            atlas: { added: atlasAdded, updated: atlasUpdated, onlyLocal: atlasOnlyLocal, newCerts: newCertsCount },
+            iqc: { added: iqcAdded, updated: iqcUpdated, onlyLocal: iqcOnlyLocal, newPoints: iqcNewPoints }
         }
     };
+}
+
+function mergeIqcChartsLists(localCharts = [], incomingCharts = [], preferIncomingTie = true) {
+    const buildChartKey = (c) => {
+        const code = String(c?.code || '').trim().toLowerCase();
+        return code ? `code::${code}` : (c?.id ? `id::${c.id}` : '');
+    };
+    const buildPtKey = (pt) => {
+        const d = String(pt?.date || '').trim();
+        const v = String(pt?.value ?? '').trim();
+        const b = String(pt?.batchRef || '').trim().toLowerCase();
+        return (d && v !== '') ? `pt::${d}::${v}::${b}` : (pt?.id ? `id::${pt.id}` : '');
+    };
+
+    const mergePoints = (localPts = [], incomingPts = []) => {
+        const mergedPts = [];
+        const byKey = new Map();
+        const pushOrMerge = (pt, isIncoming) => {
+            const copy = deepCopy(pt);
+            const idKey = copy.id ? `id:${copy.id}` : '';
+            const logKey = buildPtKey(copy);
+            const idx = (idKey && byKey.has(idKey))
+                ? byKey.get(idKey)
+                : (logKey && byKey.has(logKey) ? byKey.get(logKey) : undefined);
+            if (idx === undefined) {
+                const newIdx = mergedPts.length;
+                mergedPts.push(copy);
+                if (idKey) byKey.set(idKey, newIdx);
+                if (logKey) byKey.set(logKey, newIdx);
+                return;
+            }
+            const cur = mergedPts[idx];
+            const curT = parseIsoTimestampMs(cur.updatedAt || cur.createdAt);
+            const incT = parseIsoTimestampMs(copy.updatedAt || copy.createdAt);
+            if (incT !== curT ? incT > curT : (isIncoming && preferIncomingTie)) {
+                mergedPts[idx] = { ...cur, ...copy, id: cur.id || copy.id };
+            }
+        };
+        (localPts || []).forEach(p => pushOrMerge(p, false));
+        (incomingPts || []).forEach(p => pushOrMerge(p, true));
+        return mergedPts.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    };
+
+    const merged = deepCopy(localCharts || []);
+    const indexByKey = new Map();
+    merged.forEach((c, idx) => {
+        if (c?.id) indexByKey.set(`id:${c.id}`, idx);
+        const ck = buildChartKey(c);
+        if (ck) indexByKey.set(`ck:${ck}`, idx);
+    });
+
+    (incomingCharts || []).forEach(incC => {
+        const ck = buildChartKey(incC);
+        const idx = (incC?.id && indexByKey.has(`id:${incC.id}`))
+            ? indexByKey.get(`id:${incC.id}`)
+            : (ck && indexByKey.has(`ck:${ck}`) ? indexByKey.get(`ck:${ck}`) : undefined);
+        if (idx === undefined) {
+            const newIdx = merged.length;
+            merged.push(deepCopy(incC));
+            if (incC?.id) indexByKey.set(`id:${incC.id}`, newIdx);
+            if (ck) indexByKey.set(`ck:${ck}`, newIdx);
+            return;
+        }
+        const curC = merged[idx];
+        const curT = parseIsoTimestampMs(curC.updatedAt || curC.createdAt);
+        const incT = parseIsoTimestampMs(incC.updatedAt || incC.createdAt);
+        const takeInc = incT !== curT ? incT > curT : preferIncomingTie;
+        const mergedPoints = mergePoints(curC.points, incC.points);
+        merged[idx] = takeInc
+            ? { ...deepCopy(curC), ...deepCopy(incC), id: curC.id || incC.id, points: mergedPoints }
+            : { ...deepCopy(incC), ...deepCopy(curC), id: curC.id || incC.id, points: mergedPoints };
+    });
+
+    return merged;
 }
 
 function mergeCertificatesLists(localCerts = [], incomingCerts = [], preferIncomingTie = true) {
@@ -671,6 +795,10 @@ function mergeMasterArchives(localLibRaw, incomingLibRaw) {
         Number(incomingLib.revisionNumber) || 0
     );
 
+    const localCharts = Array.isArray(localLib.iqcCharts) ? localLib.iqcCharts : [];
+    const incomingCharts = Array.isArray(incomingLib.iqcCharts) ? incomingLib.iqcCharts : [];
+    const mergedCharts = mergeIqcChartsLists(localCharts, incomingCharts, preferIncomingTie);
+
     const merged = {
         archiveFormat: MASTER_ARCHIVE_FORMAT,
         schemaVersion: MASTER_SCHEMA_VERSION,
@@ -688,7 +816,8 @@ function mergeMasterArchives(localLibRaw, incomingLibRaw) {
                 : (localAtlas.expiryWarningDays || incomingAtlas.expiryWarningDays || 30),
             assets: mergedAssets,
             criteriaProfiles: Array.from(mergedProfilesMap.values())
-        }
+        },
+        iqcCharts: mergedCharts
     };
 
     return ensureArchiveMetadata(merged);
@@ -706,6 +835,9 @@ function normalizeIncomingArchiveObject(raw) {
     if (!copy.methods) copy.methods = deepCopy(appState.libraries?.methods || DEFAULT_METHODS_LIBRARY);
     if (!copy.calibrationAtlas || !Array.isArray(copy.calibrationAtlas.assets)) {
         copy.calibrationAtlas = deepCopy(appState.libraries?.calibrationAtlas || DEFAULT_CALIBRATION_ATLAS);
+    }
+    if (!Array.isArray(copy.iqcCharts)) {
+        copy.iqcCharts = deepCopy(appState.libraries?.iqcCharts || []);
     }
     // Se un vecchio export non aveva i metodi predefiniti aggiornati, li teniamo marcati a v1 così viene proposto il riallineamento sicuro
     if (typeof copy.presetMethodsVersion !== 'number') {
@@ -844,6 +976,12 @@ async function openArchiveComparisonModal(incomingRaw, sourceLabel = 'File impor
                             <td class="py-1.5 px-2 text-center">${analysis.diffCounts.atlas.added > 0 ? `<span class="text-green-700 font-semibold">+${analysis.diffCounts.atlas.added}</span>` : '0'} (${analysis.diffCounts.atlas.newCerts} cert.)</td>
                             <td class="py-1.5 px-2 text-center">${analysis.diffCounts.atlas.updated > 0 ? `<span class="text-blue-700 font-semibold">${analysis.diffCounts.atlas.updated}</span>` : '0'}</td>
                             <td class="py-1.5 px-2 text-center">${analysis.diffCounts.atlas.onlyLocal > 0 ? `<span class="text-amber-700 font-semibold">${analysis.diffCounts.atlas.onlyLocal}</span>` : '0'}</td>
+                        </tr>
+                        <tr class="border-t border-gray-200">
+                            <td class="py-1.5 px-2 font-medium text-gray-800">Carte di Controllo IQC (Carte / Punti)</td>
+                            <td class="py-1.5 px-2 text-center">${(analysis.diffCounts.iqc?.added || 0) > 0 ? `<span class="text-green-700 font-semibold">+${analysis.diffCounts.iqc.added}</span>` : '0'} (${analysis.diffCounts.iqc?.newPoints || 0} pt.)</td>
+                            <td class="py-1.5 px-2 text-center">${(analysis.diffCounts.iqc?.updated || 0) > 0 ? `<span class="text-blue-700 font-semibold">${analysis.diffCounts.iqc.updated}</span>` : '0'}</td>
+                            <td class="py-1.5 px-2 text-center">${(analysis.diffCounts.iqc?.onlyLocal || 0) > 0 ? `<span class="text-amber-700 font-semibold">${analysis.diffCounts.iqc.onlyLocal}</span>` : '0'}</td>
                         </tr>
                     </tbody>
                 </table>
