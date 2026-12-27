@@ -139,6 +139,20 @@ async function actionCalculateAll() {
 
         document.getElementById('calculate-btn').disabled = false;
         render(); // The final render will show all the refreshed data
+
+        if (typeof collectAtlasEquipmentWarningsForProject === 'function' && typeof showToast === 'function') {
+            const projectAtlasWarnings = collectAtlasEquipmentWarningsForProject();
+            const criticalOrWarn = projectAtlasWarnings.filter(w => w.severity === 'critical' || w.severity === 'warning');
+            if (criticalOrWarn.length > 0) {
+                const names = criticalOrWarn.slice(0, 3).map(w => w.name).join(', ');
+                const extra = criticalOrWarn.length > 3 ? ` e altri ${criticalOrWarn.length - 3}` : '';
+                showToast(
+                    `Avviso non bloccante Atlante Tarature: ${criticalOrWarn.length} strumento/materiale usato nei calcoli ha certificato scaduto, in scadenza o con riserva (${names}${extra}). Il calcolo resta valido.`,
+                    'warning',
+                    7000
+                );
+            }
+        }
     } catch (e) {
         console.error("Error in actionCalculateAll:", e);
         const resultsContainer = document.getElementById('results-container');

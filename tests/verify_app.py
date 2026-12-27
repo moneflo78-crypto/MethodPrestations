@@ -1474,8 +1474,168 @@ def run_checks() -> int:
                 assert col in cmp_text, f"Dato '{col}' mancante in Excel Compatto: {cmp_text}"
             print("  OK - Report Esteso e Compatto (PDF, Excel, Word) con Criteri Metodo, Budget e SNPA verificati.")
 
-            # 10. Verifica assenza errori JavaScript e richieste esterne
-            print("[10/10] Verifica assenza errori JavaScript e isolamento offline...")
+            # 10. Verifica Tappa 3: Soglie Budget 1/5 e 1/3 u_target su Bilance, Pipette, Vetreria e Avvisi non bloccanti Atlante
+            print("[10/11] Verifica Tappa 3 (Soglie Budget su Bilance/Pipette/Vetreria e Avvisi non bloccanti Atlante)...")
+            # 10a. Crea profilo Bilancia collegato a metodo_PO4 via UI modale profilo criteri (1/5 u_target -> U <= 4.00%)
+            page.click("#tab-librerie")
+            page.click("#subtab-atlante")
+            page.evaluate("""() => {
+                window.__t3ProfilePromise = openEditCriteriaProfileModal(null);
+            }""")
+            page.locator("#form-modal-backdrop").wait_for(state="visible", timeout=5000)
+            page.select_option("#crit-field-cat", "balance")
+            page.fill("#crit-field-name", "Bilancia Test Budget 1/5 PO4")
+            page.fill("#crit-field-source", "Budget SNPA 34/2021 (1/5 u_target)")
+            page.fill("#crit-p-bal-wop", "0.05")
+            page.select_option("#crit-p-budget-mode", "methods")
+            page.select_option("#crit-p-budget-fraction", "fifth")
+            page.locator(".crit-p-budget-method-chk[value='metodo_PO4']").check()
+            preview_txt = page.locator("#crit-p-budget-preview").inner_text()
+            assert "4.00%" in preview_txt and "1/5 u_target" in preview_txt, (
+                f"Anteprima budget bilancia non corretta: {preview_txt}"
+            )
+            page.locator("#form-modal-footer button[data-confirm='true']").click()
+            page.locator("#form-modal-backdrop").wait_for(state="hidden", timeout=5000)
+
+            t3_evals = page.evaluate("""async () => {
+                await window.__t3ProfilePromise;
+                const profiles = ensureAtlasCriteriaProfiles();
+                const balProf = profiles.find(p => p.name === 'Bilancia Test Budget 1/5 PO4');
+                const pipProf = {
+                    id: 'prof-test-pip-t3',
+                    category: 'pipette',
+                    name: 'Pipetta Test Budget 1/3 CrVI',
+                    params: { channelType: 'single', checkIso8655: false, limitMode: 'methods', budgetFraction: 'third', linkedMethodIds: ['metodo_CrVI'] }
+                };
+                const glassProf = {
+                    id: 'prof-test-glass-t3',
+                    category: 'glassware',
+                    name: 'Matraccio Test Budget 1/5 CrVI',
+                    params: { standardRef: 'ISO_1042_A', maxToleranceMl: null, limitMode: 'methods', budgetFraction: 'fifth', linkedMethodIds: ['metodo_CrVI'] }
+                };
+
+                const balOk = evaluateCalibrationAcceptability(
+                    { category: 'balance', code: 'BAL-T3', name: 'Bilancia T3' },
+                    { expiryDate: '2099-01-01', metrology: { minWeight: 0.01, alpha: 0.0001, beta: 0.00001 } },
+                    balProf
+                );
+                const balFail = evaluateCalibrationAcceptability(
+                    { category: 'balance', code: 'BAL-T3', name: 'Bilancia T3' },
+                    { expiryDate: '2099-01-01', metrology: { minWeight: 0.01, alpha: 0.003, beta: 0.00001 } },
+                    balProf
+                );
+                const pipOk = evaluateCalibrationAcceptability(
+                    { category: 'pipette', code: 'PIP-T3', name: 'Pipetta T3' },
+                    { expiryDate: '2099-01-01', metrology: { calibrationPoints: [{ volume: 1, U_rel_percent: 1.5 }] } },
+                    pipProf
+                );
+                const pipFail = evaluateCalibrationAcceptability(
+                    { category: 'pipette', code: 'PIP-T3', name: 'Pipetta T3' },
+                    { expiryDate: '2099-01-01', metrology: { calibrationPoints: [{ volume: 1, U_rel_percent: 11.5 }] } },
+                    pipProf
+                );
+                const glassOk = evaluateCalibrationAcceptability(
+                    { category: 'glassware', code: 'GLS-T3', name: 'Matraccio 100 mL' },
+                    { expiryDate: '2099-01-01', metrology: { volume: 100, tolerance: 0.10 } },
+                    glassProf
+                );
+                const glassBudgetCheck = glassOk.checks.find(c => c.name.includes('Coerenza Budget Metodo'));
+                const linkedSummary = getLinkedAtlasProfilesSummaryForMethod('metodo_PO4').map(p => p.name);
+
+                return {
+                    balProfOk: Boolean(balProf),
+                    balSummary: summarizeCriteriaProfileLimits(balProf),
+                    balOkStatus: balOk.status,
+                    balFailStatus: balFail.status,
+                    pipOkStatus: pipOk.status,
+                    pipFailStatus: pipFail.status,
+                    glassOkStatus: glassOk.status,
+                    glassBudgetOutcome: glassBudgetCheck ? glassBudgetCheck.outcome : null,
+                    linkedSummary
+                };
+            }""")
+            assert t3_evals["balProfOk"] and "1/5 u_target" in t3_evals["balSummary"], f"Profilo Bilancia T3 non valido: {t3_evals}"
+            assert t3_evals["balOkStatus"] == "conforme" and t3_evals["balFailStatus"] == "non_conforme", f"Valutazione bilancia errata: {t3_evals}"
+            assert t3_evals["pipOkStatus"] == "conforme" and t3_evals["pipFailStatus"] == "non_conforme", f"Valutazione pipetta errata: {t3_evals}"
+            assert t3_evals["glassOkStatus"] == "conforme" and t3_evals["glassBudgetOutcome"] == "pass", f"Valutazione vetreria errata: {t3_evals}"
+            assert "Bilancia Test Budget 1/5 PO4" in t3_evals["linkedSummary"], f"Profilo bilancia mancante nel riepilogo metodo PO4: {t3_evals}"
+
+            # 10b. Avvisi non bloccanti su certificato scaduto e fuori servizio in Atlante durante i calcoli SST
+            page.evaluate("""() => {
+                const atlas = ensureCalibrationAtlas();
+                atlas.assets = atlas.assets.filter(a => a.code !== 'BAL-SST-EXPIRED');
+                appState.libraries.balances['BAL-SST-EXPIRED'] = { minWeight: 0.01, alpha: 0.0001, beta: 0.00001 };
+                atlas.assets.push({
+                    id: 'asset_bal_sst_expired',
+                    category: 'balance',
+                    code: 'BAL-SST-EXPIRED',
+                    name: 'Bilancia Analitica Scaduta Test',
+                    linkedLibraryKey: 'BAL-SST-EXPIRED',
+                    certificates: [{
+                        id: 'cert_bal_sst_exp',
+                        certificateNumber: 'LAT-EXP-2024',
+                        issuer: 'Centro LAT Test',
+                        issueDate: '2023-01-01',
+                        expiryDate: '2024-01-01',
+                        metrology: { minWeight: 0.01, alpha: 0.0001, beta: 0.00001 },
+                        acceptabilityCheck: { status: 'non_conforme', outOfService: true, checkedAt: '2024-02-01' }
+                    }]
+                });
+                const glassKey = Object.keys(appState.libraries.glassware)[0];
+                appState.project.method = 'metodo_SST';
+                appState.samples = [{
+                    id: 99,
+                    name: 'Campione_SST_Warning',
+                    mode: 'sst',
+                    unit: 'mg/L',
+                    balanceId: 'BAL-SST-EXPIRED',
+                    glasswareId: glassKey,
+                    sstData: [
+                        { id: 1, m1: 0.1200, m0: 0.1000 },
+                        { id: 2, m1: 0.1205, m0: 0.1000 },
+                        { id: 3, m1: 0.1195, m0: 0.1000 }
+                    ],
+                    expectedValue: null,
+                    loqValue: null
+                }];
+                appState.treatments = [];
+                appState.spikeUncertainty = { useCommonReferenceMaterial: false, commonReferenceMaterial: {} };
+            }""")
+            page.evaluate("() => document.querySelectorAll('#toast-container .toast-item').forEach(el => el.remove())")
+            page.click("#tab-statistica")
+            page.click("#calculate-btn")
+            page.locator("#multi-choice-modal-backdrop").wait_for(state="visible", timeout=5000)
+            page.locator("#multi-choice-modal-backdrop input[type='checkbox'][value='grubbs']").check()
+            page.locator("#multi-choice-modal-backdrop").get_by_role("button", name="Esegui Test").click()
+            page.locator("#multi-choice-modal-backdrop").wait_for(state="hidden", timeout=5000)
+            page.wait_for_timeout(300)
+            toast_txt = page.locator("#toast-container").inner_text()
+            assert "Avviso non bloccante Atlante Tarature" in toast_txt, (
+                f"Toast non bloccante Atlante mancante dopo Calcola Tutti: {toast_txt}"
+            )
+            page.evaluate("() => document.querySelectorAll('#toast-container .toast-item').forEach(el => el.remove())")
+            page.click("#tab-estesa")
+            estesa_res = page.evaluate("""() => {
+                const unc = calculateExpandedUncertainty(99, appState);
+                const warns = collectAtlasEquipmentWarningsForProject();
+                return {
+                    hasError: Boolean(unc && unc.error),
+                    uRelPerc: unc ? unc.U_rel_perc : null,
+                    warnCount: warns.length,
+                    warnHtml: document.getElementById('extended-uncertainty-container')?.innerText || ''
+                };
+            }""")
+            assert not estesa_res["hasError"] and estesa_res["uRelPerc"] is not None and estesa_res["uRelPerc"] > 0, (
+                f"Il calcolo dell'incertezza è stato bloccato erroneamente: {estesa_res}"
+            )
+            assert estesa_res["warnCount"] >= 1, f"Nessun avviso Atlante raccolto: {estesa_res}"
+            assert "Avviso non bloccante" in estesa_res["warnHtml"] and "Bilancia Analitica Scaduta Test" in estesa_res["warnHtml"] and "FUORI SERVIZIO" in estesa_res["warnHtml"], (
+                f"Banner avviso non bloccante mancante nella scheda Incertezza Estesa: {estesa_res['warnHtml']}"
+            )
+            print("  OK - Soglie budget 1/5 e 1/3 u_target (bilance, pipette, vetreria) e avvisi non bloccanti Atlante verificati.")
+
+            # 11. Verifica assenza errori JavaScript e richieste esterne
+            print("[11/11] Verifica assenza errori JavaScript e isolamento offline...")
             assert len(blocked_external_requests) == 0, (
                 f"Richieste esterne rilevate durante i test: {blocked_external_requests}"
             )

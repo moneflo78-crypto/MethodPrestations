@@ -1985,6 +1985,14 @@ function renderExpandedUncertainty() {
                 content += renderMethodSampleEvaluationHTML(evalRes);
             }
         }
+
+        // --- 4. Avvisi non bloccanti su scadenze e stato metrologico dall'Atlante Tarature ---
+        if (typeof collectAtlasEquipmentWarningsForSample === 'function' && typeof renderAtlasNonBlockingWarningsHTML === 'function') {
+            const atlasWarnings = collectAtlasEquipmentWarningsForSample(sample.id);
+            if (atlasWarnings.length > 0) {
+                content += renderAtlasNonBlockingWarningsHTML(atlasWarnings);
+            }
+        }
     });
 
     container.innerHTML = content;

@@ -394,6 +394,123 @@ function resolveCrmEffectiveLimit(profile) {
     };
 }
 
+function resolveBudgetDrivenThreshold(profile) {
+    const p = profile?.params || {};
+    const linkedIds = Array.isArray(p.linkedMethodIds) ? p.linkedMethodIds.filter(Boolean) : [];
+    const limitMode = p.limitMode === 'methods' || (p.limitMode !== 'manual' && linkedIds.length > 0) ? 'methods' : 'manual';
+    const budgetFraction = p.budgetFraction === 'third' ? 'third' : 'fifth';
+    const fractionLabel = budgetFraction === 'third' ? '1/3 u_target (limite secondario)' : '1/5 u_target (contributo trascurabile)';
+    const fractionShort = budgetFraction === 'third' ? '1/3 u_target' : '1/5 u_target';
+
+    if (limitMode !== 'methods') {
+        return {
+            mode: 'manual',
+            budgetFraction,
+            fractionLabel,
+            fractionShort,
+            uLimitK1: NaN,
+            ULimitK2: NaN,
+            limitingMethodId: null,
+            limitingMethodName: null,
+            limitingUTargetK1: NaN,
+            uPrepMarginK1: NaN,
+            UPrepMarginK2: NaN,
+            validMethods: [],
+            missingMethods: [],
+            invalidMethods: [],
+            sourceDescription: 'soglia manuale'
+        };
+    }
+
+    const methodsLib = getMethodsLibraryMapSafe();
+    const resolvedMethods = [];
+    const missingMethods = [];
+
+    linkedIds.forEach(id => {
+        const m = methodsLib[id];
+        if (!m) {
+            missingMethods.push(id);
+            return;
+        }
+        let uTargetK1 = NaN;
+        let uPrepMarginK1 = NaN;
+        let UPrepMarginK2 = NaN;
+        if (typeof evaluateMethodBudgetCorrelation === 'function') {
+            const bEval = evaluateMethodBudgetCorrelation(id, m);
+            if (bEval?.hasTargetPerc && bEval.thresholds) {
+                uTargetK1 = bEval.thresholds.uTargetK1;
+                uPrepMarginK1 = bEval.uPrepMarginK1;
+                UPrepMarginK2 = bEval.UPrepMarginK2;
+            }
+        } else if (typeof getMethodPerformance === 'function') {
+            const perf = getMethodPerformance(id, m);
+            if (Number.isFinite(perf?.uTargetSnpaPerc) && perf.uTargetSnpaPerc > 0) {
+                uTargetK1 = perf.uTargetSnpaPerc;
+            }
+        }
+        const uLimitK1 = (Number.isFinite(uTargetK1) && uTargetK1 > 0)
+            ? (budgetFraction === 'third' ? uTargetK1 / 3 : uTargetK1 / 5)
+            : NaN;
+        const ULimitK2 = Number.isFinite(uLimitK1) ? 2 * uLimitK1 : NaN;
+
+        resolvedMethods.push({
+            id,
+            name: m.name || id,
+            uTargetK1,
+            uLimitK1,
+            ULimitK2,
+            uPrepMarginK1,
+            UPrepMarginK2
+        });
+    });
+
+    const validMethods = resolvedMethods.filter(rm => Number.isFinite(rm.uLimitK1) && rm.uLimitK1 > 0);
+    const invalidMethods = resolvedMethods.filter(rm => !Number.isFinite(rm.uLimitK1) || rm.uLimitK1 <= 0);
+
+    if (validMethods.length > 0) {
+        const strictest = validMethods.reduce((min, cur) => (cur.uLimitK1 < min.uLimitK1 ? cur : min), validMethods[0]);
+        return {
+            mode: 'methods',
+            budgetFraction,
+            fractionLabel,
+            fractionShort,
+            uLimitK1: strictest.uLimitK1,
+            ULimitK2: strictest.ULimitK2,
+            limitingMethodId: strictest.id,
+            limitingMethodName: strictest.name,
+            limitingUTargetK1: strictest.uTargetK1,
+            uPrepMarginK1: strictest.uPrepMarginK1,
+            UPrepMarginK2: strictest.UPrepMarginK2,
+            validMethods,
+            missingMethods,
+            invalidMethods,
+            sourceDescription: validMethods.length === 1
+                ? `${fractionShort} da metodo: ${strictest.name}`
+                : `${fractionShort} da metodo più severo: ${strictest.name} (${validMethods.length} metodi)`
+        };
+    }
+
+    return {
+        mode: 'methods',
+        budgetFraction,
+        fractionLabel,
+        fractionShort,
+        uLimitK1: NaN,
+        ULimitK2: NaN,
+        limitingMethodId: null,
+        limitingMethodName: null,
+        limitingUTargetK1: NaN,
+        uPrepMarginK1: NaN,
+        UPrepMarginK2: NaN,
+        validMethods: [],
+        missingMethods,
+        invalidMethods,
+        sourceDescription: linkedIds.length === 0
+            ? 'nessun metodo selezionato'
+            : 'metodi collegati privi di u_SNPA / u_target %'
+    };
+}
+
 function summarizeCriteriaProfileLimits(profile) {
     if (!profile || !profile.params) return '-';
     const p = profile.params;
@@ -401,7 +518,17 @@ function summarizeCriteriaProfileLimits(profile) {
         case 'balance': {
             const parts = [];
             if (p.minOpWeight !== null && p.minOpWeight !== undefined && p.minOpWeight !== '') parts.push(`W_op ≥ ${p.minOpWeight} g`);
-            if (p.maxRelUncertaintyPercent !== null && p.maxRelUncertaintyPercent !== undefined && p.maxRelUncertaintyPercent !== '') parts.push(`U_gl/W_op ≤ ${p.maxRelUncertaintyPercent}%`);
+            const effBal = resolveBudgetDrivenThreshold(profile);
+            if (effBal.mode === 'methods') {
+                if (Number.isFinite(effBal.ULimitK2)) {
+                    const namesShort = effBal.validMethods.map(m => m.name).join(', ');
+                    parts.push(`U_gl/W_op ≤ ${effBal.ULimitK2.toFixed(2)}% (${effBal.fractionShort} · da: ${namesShort})`);
+                } else {
+                    parts.push('Soglia U_gl da metodo da verificare');
+                }
+            } else if (p.maxRelUncertaintyPercent !== null && p.maxRelUncertaintyPercent !== undefined && p.maxRelUncertaintyPercent !== '') {
+                parts.push(`U_gl/W_op ≤ ${p.maxRelUncertaintyPercent}%`);
+            }
             if (p.maxErrorPlusU_mg !== null && p.maxErrorPlusU_mg !== undefined && p.maxErrorPlusU_mg !== '') parts.push(`|E|+U ≤ ${p.maxErrorPlusU_mg} mg`);
             if (p.maxAlpha_mg !== null && p.maxAlpha_mg !== undefined && p.maxAlpha_mg !== '') parts.push(`α ≤ ${p.maxAlpha_mg} mg`);
             if (p.maxBeta !== null && p.maxBeta !== undefined && p.maxBeta !== '') parts.push(`β ≤ ${p.maxBeta}`);
@@ -410,14 +537,33 @@ function summarizeCriteriaProfileLimits(profile) {
         case 'pipette': {
             const parts = [];
             if (p.checkIso8655) parts.push(`ISO 8655-2 (${p.channelType === 'multi' ? 'Multicanale' : 'Monocanale'})`);
-            if (p.maxURelNominalPercent !== null && p.maxURelNominalPercent !== undefined && p.maxURelNominalPercent !== '') parts.push(`U_rel(nom) ≤ ${p.maxURelNominalPercent}%`);
-            if (p.maxURelPercent !== null && p.maxURelPercent !== undefined && p.maxURelPercent !== '') parts.push(`U_rel(tutti) ≤ ${p.maxURelPercent}%`);
+            const effPip = resolveBudgetDrivenThreshold(profile);
+            if (effPip.mode === 'methods') {
+                if (Number.isFinite(effPip.ULimitK2)) {
+                    const namesShort = effPip.validMethods.map(m => m.name).join(', ');
+                    parts.push(`U_rel ≤ ${effPip.ULimitK2.toFixed(2)}% (${effPip.fractionShort} · da: ${namesShort})`);
+                } else {
+                    parts.push('Soglia U_rel da metodo da verificare');
+                }
+            } else {
+                if (p.maxURelNominalPercent !== null && p.maxURelNominalPercent !== undefined && p.maxURelNominalPercent !== '') parts.push(`U_rel(nom) ≤ ${p.maxURelNominalPercent}%`);
+                if (p.maxURelPercent !== null && p.maxURelPercent !== undefined && p.maxURelPercent !== '') parts.push(`U_rel(tutti) ≤ ${p.maxURelPercent}%`);
+            }
             return parts.join(' | ') || '-';
         }
         case 'glassware': {
             const parts = [];
             if (p.standardRef && ISO_GLASSWARE_CLASS_A_LIMITS[p.standardRef]) parts.push(ISO_GLASSWARE_CLASS_A_LIMITS[p.standardRef].label);
             if (p.maxToleranceMl !== null && p.maxToleranceMl !== undefined && p.maxToleranceMl !== '') parts.push(`Tolleranza ≤ ± ${p.maxToleranceMl} mL`);
+            const effGlass = resolveBudgetDrivenThreshold(profile);
+            if (effGlass.mode === 'methods') {
+                if (Number.isFinite(effGlass.uLimitK1)) {
+                    const namesShort = effGlass.validMethods.map(m => m.name).join(', ');
+                    parts.push(`Budget u_rel ≤ ${effGlass.uLimitK1.toFixed(2)}% (${effGlass.fractionShort} · da: ${namesShort})`);
+                } else {
+                    parts.push('Budget metodo da verificare');
+                }
+            }
             return parts.join(' | ') || '-';
         }
         case 'instrument': {
@@ -528,10 +674,23 @@ function evaluateCalibrationAcceptability(asset, cert, profile, formalChecksInpu
         // --- BILANCE (EURAMET cg-18 + pesata operativa + opzionali) ---
         if (asset.category === 'balance') {
             const wOp = Number(p.minOpWeight);
-            const maxRel = Number(p.maxRelUncertaintyPercent);
+            const effBal = resolveBudgetDrivenThreshold(profile);
+            const maxRel = effBal.mode === 'methods' ? effBal.ULimitK2 : Number(p.maxRelUncertaintyPercent);
             const minCert = m.minWeight !== null && m.minWeight !== '' && m.minWeight !== undefined ? Number(m.minWeight) : NaN;
             const alpha = m.alpha !== null && m.alpha !== '' && m.alpha !== undefined ? Number(m.alpha) : NaN;
             const beta = m.beta !== null && m.beta !== '' && m.beta !== undefined ? Number(m.beta) : NaN;
+
+            if (effBal.mode === 'methods') {
+                if (effBal.missingMethods.length > 0) {
+                    addCheck('Metodi collegati (bilancia)', `${effBal.missingMethods.length} metodo/i mancante/i`, 'Tutti presenti in libreria', 'guard', 'Aggiorna i metodi collegati nel profilo bilancia.');
+                }
+                if (effBal.invalidMethods.length > 0) {
+                    addCheck('Target u_SNPA metodi collegati', `Mancante per: ${effBal.invalidMethods.map(im => im.name).join(', ')}`, 'u_SNPA / u_target > 0', 'guard', 'Imposta u_SNPA (%) nella Libreria Metodi.');
+                }
+                if (!Number.isFinite(maxRel) || maxRel <= 0) {
+                    addCheck('Tolleranza U_gl(W_op) (budget metodo)', 'Impossibile calcolare la soglia', 'Collega almeno 1 metodo con u_SNPA %', 'guard', `Criterio non disponibile (${effBal.sourceDescription}).`);
+                }
+            }
 
             if (Number.isFinite(wOp) && wOp > 0) {
                 if (!Number.isFinite(minCert)) {
@@ -543,8 +702,11 @@ function evaluateCalibrationAcceptability(asset, cert, profile, formalChecksInpu
                 }
 
                 if (Number.isFinite(maxRel) && maxRel > 0) {
+                    const limTxt = effBal.mode === 'methods'
+                        ? `≤ ${maxRel.toFixed(2)}% (k=2 · ${effBal.sourceDescription})`
+                        : `≤ ${maxRel}%`;
                     if (!Number.isFinite(alpha) || !Number.isFinite(beta)) {
-                        addCheck('Incertezza globale alla pesata operativa', 'α_gl / β_gl mancanti', `≤ ${maxRel}%`, 'guard', 'Completa α_gl e β_gl dal certificato EURAMET cg-18.');
+                        addCheck('Incertezza globale alla pesata operativa', 'α_gl / β_gl mancanti', limTxt, 'guard', 'Completa α_gl e β_gl dal certificato EURAMET cg-18.');
                     } else {
                         const ugl = alpha + beta * wOp;
                         const uglRelPct = (ugl / wOp) * 100;
@@ -552,11 +714,13 @@ function evaluateCalibrationAcceptability(asset, cert, profile, formalChecksInpu
                         addCheck(
                             `Incertezza relativa U_gl(W_op=${wOp} g)`,
                             `${uglRelPct.toFixed(4)}% (U_gl = ${(ugl * 1000).toFixed(4)} mg)`,
-                            `≤ ${maxRel}%`,
+                            limTxt,
                             outcome,
                             outcome === 'pass'
-                                ? 'L\'incertezza globale in uso alla pesata operativa rispetta il requisito.'
-                                : `L\'incertezza relativa alla pesata operativa (${uglRelPct.toFixed(4)}%) supera il limite (${maxRel}%).`
+                                ? (effBal.mode === 'methods'
+                                    ? `L'incertezza alla pesata operativa rispetta la soglia ${effBal.fractionLabel} del metodo.`
+                                    : 'L\'incertezza globale in uso alla pesata operativa rispetta il requisito.')
+                                : `L'incertezza relativa alla pesata operativa (${uglRelPct.toFixed(4)}%) supera il limite (${maxRel.toFixed(2)}%).`
                         );
                     }
                 }
@@ -616,22 +780,44 @@ function evaluateCalibrationAcceptability(asset, cert, profile, formalChecksInpu
                 const nominalVolMl = Number(m.nominalVolumeMl) > 0 ? Number(m.nominalVolumeMl) : Number(maxVolPoint.volume);
                 const channelType = m.channelType || p.channelType || 'single';
 
-                const maxUAll = p.maxURelPercent !== null && p.maxURelPercent !== '' && p.maxURelPercent !== undefined ? Number(p.maxURelPercent) : NaN;
+                const effPip = resolveBudgetDrivenThreshold(profile);
+                const maxUAll = effPip.mode === 'methods'
+                    ? effPip.ULimitK2
+                    : (p.maxURelPercent !== null && p.maxURelPercent !== '' && p.maxURelPercent !== undefined ? Number(p.maxURelPercent) : NaN);
                 const maxUNom = p.maxURelNominalPercent !== null && p.maxURelNominalPercent !== '' && p.maxURelNominalPercent !== undefined ? Number(p.maxURelNominalPercent) : NaN;
+
+                if (effPip.mode === 'methods') {
+                    if (effPip.missingMethods.length > 0) {
+                        addCheck('Metodi collegati (pipetta)', `${effPip.missingMethods.length} metodo/i mancante/i`, 'Tutti presenti in libreria', 'guard', 'Aggiorna i metodi collegati nel profilo pipetta.');
+                    }
+                    if (effPip.invalidMethods.length > 0) {
+                        addCheck('Target u_SNPA metodi collegati', `Mancante per: ${effPip.invalidMethods.map(im => im.name).join(', ')}`, 'u_SNPA / u_target > 0', 'guard', 'Imposta u_SNPA (%) nella Libreria Metodi.');
+                    }
+                    if (!Number.isFinite(maxUAll) || maxUAll <= 0) {
+                        addCheck('Incertezza relativa U_rel max (budget metodo)', 'Impossibile calcolare la soglia', 'Collega almeno 1 metodo con u_SNPA %', 'guard', `Criterio non disponibile (${effPip.sourceDescription}).`);
+                    }
+                }
 
                 if (Number.isFinite(maxUAll) && maxUAll > 0) {
                     const worstPt = sortedPts.reduce((acc, cur) => (Number(cur.U_rel_percent) > Number(acc.U_rel_percent) ? cur : acc), sortedPts[0]);
                     const ok = Number(worstPt.U_rel_percent) <= maxUAll + 1e-12;
+                    const limTxt = effPip.mode === 'methods'
+                        ? `≤ ${maxUAll.toFixed(2)}% (k=2 · ${effPip.sourceDescription})`
+                        : `≤ ${maxUAll}%`;
                     addCheck(
                         'Incertezza relativa U_rel max (tutti i punti)',
                         `${worstPt.U_rel_percent}% (a ${worstPt.volume} mL)`,
-                        `≤ ${maxUAll}%`,
+                        limTxt,
                         ok ? 'pass' : 'fail',
-                        ok ? 'Tutti i punti di taratura rispettano il limite massimo di U_rel%.' : `Il punto a ${worstPt.volume} mL (${worstPt.U_rel_percent}%) supera il limite ${maxUAll}%.`
+                        ok
+                            ? (effPip.mode === 'methods'
+                                ? `Tutti i punti rispettano la soglia ${effPip.fractionLabel} del metodo.`
+                                : 'Tutti i punti di taratura rispettano il limite massimo di U_rel%.')
+                            : `Il punto a ${worstPt.volume} mL (${worstPt.U_rel_percent}%) supera il limite ${maxUAll.toFixed(2)}%.`
                     );
                 }
 
-                if (Number.isFinite(maxUNom) && maxUNom > 0) {
+                if (effPip.mode !== 'methods' && Number.isFinite(maxUNom) && maxUNom > 0) {
                     const okNom = Number(maxVolPoint.U_rel_percent) <= maxUNom + 1e-12;
                     addCheck(
                         `Incertezza relativa al volume nominale (${maxVolPoint.volume} mL)`,
@@ -688,7 +874,7 @@ function evaluateCalibrationAcceptability(asset, cert, profile, formalChecksInpu
             }
         }
 
-        // --- VETRERIA (ISO 1042 / ISO 4788 / ISO 648 o personalizzata) ---
+        // --- VETRERIA (ISO 1042 / ISO 4788 / ISO 648, personalizzata o budget metodo) ---
         if (asset.category === 'glassware') {
             const vol = m.volume !== null && m.volume !== '' && m.volume !== undefined ? Number(m.volume) : NaN;
             const tol = m.tolerance !== null && m.tolerance !== '' && m.tolerance !== undefined ? Math.abs(Number(m.tolerance)) : NaN;
@@ -703,19 +889,51 @@ function evaluateCalibrationAcceptability(asset, cert, profile, formalChecksInpu
                 }
             }
 
+            const effGlass = resolveBudgetDrivenThreshold(profile);
+            const hasIsoOrManual = Boolean(p.standardRef) || (p.maxToleranceMl !== null && p.maxToleranceMl !== '' && p.maxToleranceMl !== undefined);
+
             if (!Number.isFinite(vol) || !Number.isFinite(tol)) {
-                addCheck('Tolleranza volumetrica vetreria', 'Volume o tolleranza mancanti', 'Conforme a Classe A', 'guard', 'Completa Volume e Tolleranza nel certificato della vetreria.');
-            } else if (!Number.isFinite(limitMl)) {
-                addCheck('Tolleranza volumetrica vetreria', `± ${tol} mL (${vol} mL)`, `Volume ${vol} mL non in tabella ${p.standardRef || 'ISO'}`, 'guard', 'Inserisci una tolleranza massima personalizzata nel profilo per questo volume.');
+                addCheck('Tolleranza volumetrica vetreria', 'Volume o tolleranza mancanti', 'Conforme a Classe A / Budget', 'guard', 'Completa Volume e Tolleranza nel certificato della vetreria.');
             } else {
-                const ok = tol <= limitMl + 1e-12;
-                addCheck(
-                    `Tolleranza volumetrica (${vol} mL)`,
-                    `± ${tol} mL`,
-                    `≤ ± ${limitMl} mL (${limitSource})`,
-                    ok ? 'pass' : 'fail',
-                    ok ? 'La tolleranza dichiarata rispetta i requisiti di Classe A.' : `La tolleranza ± ${tol} mL supera il limite ± ${limitMl} mL.`
-                );
+                if (hasIsoOrManual) {
+                    if (!Number.isFinite(limitMl)) {
+                        addCheck('Tolleranza volumetrica vetreria', `± ${tol} mL (${vol} mL)`, `Volume ${vol} mL non in tabella ${p.standardRef || 'ISO'}`, 'guard', 'Inserisci una tolleranza massima personalizzata nel profilo per questo volume.');
+                    } else {
+                        const ok = tol <= limitMl + 1e-12;
+                        addCheck(
+                            `Tolleranza volumetrica (${vol} mL)`,
+                            `± ${tol} mL`,
+                            `≤ ± ${limitMl} mL (${limitSource})`,
+                            ok ? 'pass' : 'fail',
+                            ok ? 'La tolleranza dichiarata rispetta i requisiti di Classe A.' : `La tolleranza ± ${tol} mL supera il limite ± ${limitMl} mL.`
+                        );
+                    }
+                }
+
+                if (effGlass.mode === 'methods') {
+                    if (effGlass.missingMethods.length > 0) {
+                        addCheck('Metodi collegati (vetreria)', `${effGlass.missingMethods.length} metodo/i mancante/i`, 'Tutti presenti in libreria', 'guard', 'Aggiorna i metodi collegati nel profilo vetreria.');
+                    }
+                    if (effGlass.invalidMethods.length > 0) {
+                        addCheck('Target u_SNPA metodi collegati', `Mancante per: ${effGlass.invalidMethods.map(im => im.name).join(', ')}`, 'u_SNPA / u_target > 0', 'guard', 'Imposta u_SNPA (%) nella Libreria Metodi per usare la soglia dal budget.');
+                    }
+                    if (Number.isFinite(effGlass.uLimitK1) && effGlass.uLimitK1 > 0 && vol > 0) {
+                        const uGlassK1Pct = (tol / (vol * Math.sqrt(3))) * 100;
+                        const maxTolBudgetMl = vol * (effGlass.uLimitK1 / 100) * Math.sqrt(3);
+                        const okBudget = uGlassK1Pct <= effGlass.uLimitK1 + 1e-12;
+                        addCheck(
+                            `Coerenza Budget Metodo (vetreria ${vol} mL)`,
+                            `u = ${uGlassK1Pct.toFixed(3)}% (± ${tol} mL)`,
+                            `≤ ${effGlass.uLimitK1.toFixed(2)}% (± ${maxTolBudgetMl.toFixed(3)} mL · ${effGlass.sourceDescription})`,
+                            okBudget ? 'pass' : 'fail',
+                            okBudget
+                                ? `L'incertezza tipo rettangolare della vetreria rientra nella frazione ${effGlass.fractionLabel} del metodo.`
+                                : `L'incertezza tipo della vetreria (${uGlassK1Pct.toFixed(3)}%) supera ${effGlass.fractionLabel} (${effGlass.uLimitK1.toFixed(2)}%).`
+                        );
+                    } else if (!Number.isFinite(effGlass.uLimitK1)) {
+                        addCheck('Coerenza Budget Metodo (vetreria)', 'Soglia budget non calcolabile', 'Collega metodo con u_SNPA %', 'guard', `Criterio non disponibile (${effGlass.sourceDescription}).`);
+                    }
+                }
             }
         }
 
@@ -978,23 +1196,89 @@ function formatAcceptabilityStatusLabel(status) {
 // GESTIONE CATALOGO PROFILI DI ACCETTABILITÀ (TABELLA CENTRALE DEL LABORATORIO)
 // =================================================================================
 
+function buildBudgetMethodSectionHTML(category, params = {}) {
+    const p = params || {};
+    const linkedIds = Array.isArray(p.linkedMethodIds) ? p.linkedMethodIds : [];
+    const limitMode = p.limitMode === 'methods' || (p.limitMode !== 'manual' && linkedIds.length > 0) ? 'methods' : 'manual';
+    const budgetFraction = p.budgetFraction === 'third' ? 'third' : 'fifth';
+    const methodsLib = getMethodsLibraryMapSafe();
+    const methodEntries = Object.entries(methodsLib);
+
+    const methodsCheckboxesHTML = methodEntries.length > 0
+        ? methodEntries.map(([id, m]) => {
+            const checked = linkedIds.includes(id) ? 'checked' : '';
+            const perf = typeof getMethodPerformance === 'function' ? getMethodPerformance(id, m) : null;
+            const uTarget = Number(perf?.uTargetSnpaPerc);
+            const uTxt = Number.isFinite(uTarget) && uTarget > 0 ? `u_SNPA = ${uTarget}%` : 'u_SNPA n.d.';
+            return `
+                <label class="flex items-center justify-between gap-2 p-2 bg-white border border-indigo-100 rounded hover:bg-indigo-50 cursor-pointer text-xs">
+                    <span class="flex items-center gap-2 min-w-0">
+                        <input type="checkbox" class="h-4 w-4 crit-p-budget-method-chk" value="${escapeHtml(id)}" data-method-name="${escapeHtml(m?.name || id)}" data-u-target="${Number.isFinite(uTarget) && uTarget > 0 ? uTarget : ''}" ${checked}>
+                        <span class="text-gray-800 truncate">${escapeHtml(m?.name || id)}</span>
+                    </span>
+                    <span class="font-mono font-semibold text-indigo-800 whitespace-nowrap">${uTxt}</span>
+                </label>
+            `;
+        }).join('')
+        : '<p class="text-xs text-gray-500 italic">Nessun metodo presente nella Libreria Metodi.</p>';
+
+    const isGlassware = category === 'glassware';
+    const modeLabel = isGlassware
+        ? 'Verifica aggiuntiva rispetto al Budget del Metodo (opzionale)'
+        : (category === 'balance' ? 'Origine soglia U_gl(W_op)/W_op (%) *' : 'Origine soglia U_rel % *');
+
+    return `
+        <div class="pt-3 border-t border-indigo-200 space-y-2.5" data-budget-category="${escapeHtml(category)}">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+                <div>
+                    <label for="crit-p-budget-mode" class="block text-xs font-medium text-gray-700">${modeLabel}</label>
+                    <select id="crit-p-budget-mode" class="mt-1 w-full p-2 border border-gray-300 rounded text-sm bg-white">
+                        <option value="manual" ${limitMode === 'manual' ? 'selected' : ''}>${isGlassware ? 'Solo norma ISO / tolleranza manuale' : 'Soglia manuale fissa (%)'}</option>
+                        <option value="methods" ${limitMode === 'methods' ? 'selected' : ''}>${isGlassware ? 'Verifica anche con 1/5 o 1/3 u_target del metodo' : 'Derivata da 1/5 o 1/3 u_target di uno o più metodi'}</option>
+                    </select>
+                </div>
+                <div id="crit-p-budget-fraction-wrap" class="${limitMode === 'methods' ? '' : 'hidden'}">
+                    <label for="crit-p-budget-fraction" class="block text-xs font-medium text-gray-700">Quota del budget (u_target / u_SNPA)</label>
+                    <select id="crit-p-budget-fraction" class="mt-1 w-full p-2 border border-gray-300 rounded text-sm bg-white">
+                        <option value="fifth" ${budgetFraction === 'fifth' ? 'selected' : ''}>1/5 u_target — Contributo trascurabile (consigliato)</option>
+                        <option value="third" ${budgetFraction === 'third' ? 'selected' : ''}>1/3 u_target — Limite massimo secondario</option>
+                    </select>
+                </div>
+            </div>
+            <div id="crit-p-budget-methods-wrap" class="${limitMode === 'methods' ? '' : 'hidden'} space-y-2">
+                <div class="text-xs font-medium text-gray-700">
+                    Seleziona i metodi associati (verrà applicata la soglia del metodo con <code>u_SNPA / u_target</code> più severo):
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto p-1">
+                    ${methodsCheckboxesHTML}
+                </div>
+                <div id="crit-p-budget-preview" class="text-xs text-indigo-900 bg-white border border-indigo-200 rounded p-2"></div>
+            </div>
+        </div>
+    `;
+}
+
 function buildCriteriaProfileParamsFieldsHTML(category, params = {}) {
     const p = params || {};
+    const linkedIds = Array.isArray(p.linkedMethodIds) ? p.linkedMethodIds : [];
+    const budgetMode = p.limitMode === 'methods' || (p.limitMode !== 'manual' && linkedIds.length > 0) ? 'methods' : 'manual';
+
     switch (category) {
         case 'balance':
             return `
                 <div class="p-3 bg-indigo-50 rounded-md border border-indigo-200 space-y-3">
-                    <h4 class="text-xs font-semibold text-indigo-900 uppercase">Parametri Bilancia (Pesata Operativa + Opzionali)</h4>
+                    <h4 class="text-xs font-semibold text-indigo-900 uppercase">Parametri Bilancia (Pesata Operativa + Budget Metodo + Opzionali)</h4>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                             <label class="block text-xs font-medium text-gray-700">Pesata Minima Operativa W_op (g) *</label>
                             <input type="number" step="any" id="crit-p-bal-wop" class="mt-1 w-full p-2 border border-gray-300 rounded text-sm bg-white" value="${p.minOpWeight ?? ''}" placeholder="Es: 0.05">
                         </div>
-                        <div>
+                        <div id="crit-p-budget-manual-wrap" class="${budgetMode === 'manual' ? '' : 'hidden'}">
                             <label class="block text-xs font-medium text-gray-700">Tolleranza max U_gl(W_op)/W_op (%) *</label>
                             <input type="number" step="any" id="crit-p-bal-urel" class="mt-1 w-full p-2 border border-gray-300 rounded text-sm bg-white" value="${p.maxRelUncertaintyPercent ?? ''}" placeholder="Es: 0.10 o 0.50">
                         </div>
                     </div>
+                    ${buildBudgetMethodSectionHTML('balance', p)}
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-3 border-t border-indigo-200">
                         <div>
                             <label class="block text-xs font-medium text-gray-700">EMA opzionale |E|+U (mg)</label>
@@ -1014,8 +1298,8 @@ function buildCriteriaProfileParamsFieldsHTML(category, params = {}) {
         case 'pipette':
             return `
                 <div class="p-3 bg-indigo-50 rounded-md border border-indigo-200 space-y-3">
-                    <h4 class="text-xs font-semibold text-indigo-900 uppercase">Parametri Pipetta (U rel % + ISO 8655-2:2022)</h4>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <h4 class="text-xs font-semibold text-indigo-900 uppercase">Parametri Pipetta (U rel % / Budget Metodo + ISO 8655-2:2022)</h4>
+                    <div id="crit-p-budget-manual-wrap" class="grid grid-cols-1 md:grid-cols-2 gap-4 ${budgetMode === 'manual' ? '' : 'hidden'}">
                         <div>
                             <label class="block text-xs font-medium text-gray-700">U rel % max (al volume nominale)</label>
                             <input type="number" step="any" id="crit-p-pip-unom" class="mt-1 w-full p-2 border border-gray-300 rounded text-sm bg-white" value="${p.maxURelNominalPercent ?? ''}" placeholder="Es: 2.0">
@@ -1025,7 +1309,8 @@ function buildCriteriaProfileParamsFieldsHTML(category, params = {}) {
                             <input type="number" step="any" id="crit-p-pip-uall" class="mt-1 w-full p-2 border border-gray-300 rounded text-sm bg-white" value="${p.maxURelPercent ?? ''}" placeholder="Es: 5.0">
                         </div>
                     </div>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+                    ${buildBudgetMethodSectionHTML('pipette', p)}
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-center pt-2 border-t border-indigo-200">
                         <label class="flex items-center space-x-2 text-sm text-gray-800 cursor-pointer">
                             <input type="checkbox" id="crit-p-pip-iso" class="h-4 w-4" ${p.checkIso8655 ? 'checked' : ''}>
                             <span>Abilita controllo opzionale <strong>ISO 8655-2:2022</strong> (e_s% e CV%)</span>
@@ -1043,7 +1328,7 @@ function buildCriteriaProfileParamsFieldsHTML(category, params = {}) {
         case 'glassware':
             return `
                 <div class="p-3 bg-indigo-50 rounded-md border border-indigo-200 space-y-3">
-                    <h4 class="text-xs font-semibold text-indigo-900 uppercase">Parametri Vetreria Volumetrica</h4>
+                    <h4 class="text-xs font-semibold text-indigo-900 uppercase">Parametri Vetreria Volumetrica (Norma ISO + Budget Metodo)</h4>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                             <label class="block text-xs font-medium text-gray-700">Tabella ufficiale di riferimento</label>
@@ -1051,7 +1336,7 @@ function buildCriteriaProfileParamsFieldsHTML(category, params = {}) {
                                 <option value="ISO_1042_A" ${p.standardRef === 'ISO_1042_A' ? 'selected' : ''}>Matracci Classe A (UNI EN ISO 1042)</option>
                                 <option value="ISO_4788_A" ${p.standardRef === 'ISO_4788_A' ? 'selected' : ''}>Cilindri Graduati Classe A (UNI EN ISO 4788)</option>
                                 <option value="ISO_648_A" ${p.standardRef === 'ISO_648_A' ? 'selected' : ''}>Pipette Tarate Classe A (UNI EN ISO 648)</option>
-                                <option value="" ${!p.standardRef ? 'selected' : ''}>Solo limite personalizzato</option>
+                                <option value="" ${!p.standardRef ? 'selected' : ''}>Nessuna tabella ISO (solo personalizzata o budget)</option>
                             </select>
                         </div>
                         <div>
@@ -1059,6 +1344,7 @@ function buildCriteriaProfileParamsFieldsHTML(category, params = {}) {
                             <input type="number" step="any" id="crit-p-glass-tol" class="mt-1 w-full p-2 border border-gray-300 rounded text-sm bg-white" value="${p.maxToleranceMl ?? ''}" placeholder="Lascia vuoto per tabella ISO">
                         </div>
                     </div>
+                    ${buildBudgetMethodSectionHTML('glassware', p)}
                 </div>
             `;
         case 'instrument':
@@ -1223,8 +1509,75 @@ function bindCrmProfileParamsEvents(paramsWrap) {
     updateCrmPreview();
 }
 
+function bindBudgetProfileParamsEvents(paramsWrap) {
+    if (!paramsWrap) return;
+    const modeSel = paramsWrap.querySelector('#crit-p-budget-mode');
+    if (!modeSel) return;
+
+    const container = modeSel.closest('[data-budget-category]');
+    const category = container?.dataset?.budgetCategory || '';
+    const manualWrap = paramsWrap.querySelector('#crit-p-budget-manual-wrap');
+    const fracWrap = paramsWrap.querySelector('#crit-p-budget-fraction-wrap');
+    const fracSel = paramsWrap.querySelector('#crit-p-budget-fraction');
+    const methodsWrap = paramsWrap.querySelector('#crit-p-budget-methods-wrap');
+    const previewEl = paramsWrap.querySelector('#crit-p-budget-preview');
+    const chks = Array.from(paramsWrap.querySelectorAll('.crit-p-budget-method-chk'));
+
+    const updateBudgetPreview = () => {
+        const mode = modeSel.value === 'methods' ? 'methods' : 'manual';
+        const isMethods = mode === 'methods';
+        if (manualWrap && category !== 'glassware') {
+            manualWrap.classList.toggle('hidden', isMethods);
+        }
+        if (fracWrap) fracWrap.classList.toggle('hidden', !isMethods);
+        if (methodsWrap) methodsWrap.classList.toggle('hidden', !isMethods);
+        if (!previewEl || !isMethods) return;
+
+        const fraction = fracSel?.value === 'third' ? 'third' : 'fifth';
+        const fracLabel = fraction === 'third' ? '1/3 u_target' : '1/5 u_target';
+        const selectedIds = chks.filter(c => c.checked).map(c => c.value).filter(Boolean);
+        if (selectedIds.length === 0) {
+            previewEl.innerHTML = 'Seleziona almeno un metodo con <code>u_SNPA / u_target (%)</code> impostata per derivare la soglia automatica.';
+            return;
+        }
+        const eff = resolveBudgetDrivenThreshold({
+            category,
+            params: { limitMode: 'methods', budgetFraction: fraction, linkedMethodIds: selectedIds }
+        });
+        if (!Number.isFinite(eff.uLimitK1) || eff.uLimitK1 <= 0) {
+            previewEl.innerHTML = `Nessuno dei metodi selezionati ha <code>u_SNPA / u_target (%)</code> espressa in percentuale (es. il pH usa un limite assoluto).`;
+            return;
+        }
+
+        const marginNote = Number.isFinite(eff.UPrepMarginK2)
+            ? ` · Margine residuo prep. metodo: U_prep ≤ ${eff.UPrepMarginK2.toFixed(2)}% (k=2)`
+            : '';
+
+        if (category === 'glassware') {
+            const exTol100 = (100 * (eff.uLimitK1 / 100) * Math.sqrt(3)).toFixed(3);
+            previewEl.innerHTML = `Soglia budget (${escapeHtml(fracLabel)} · ${escapeHtml(eff.limitingMethodName)}): <strong>u_rel ≤ ${eff.uLimitK1.toFixed(2)}%</strong> (k=1 rettangolare, es. su 100 mL → tol ≤ ± ${exTol100} mL)${marginNote}`;
+        } else {
+            previewEl.innerHTML = `Soglia budget applicata (${escapeHtml(fracLabel)} · ${escapeHtml(eff.limitingMethodName)}): <strong>U ≤ ${eff.ULimitK2.toFixed(2)}%</strong> (k=2 · u_k1 ≤ ${eff.uLimitK1.toFixed(2)}%)${marginNote}`;
+        }
+    };
+
+    modeSel.addEventListener('change', updateBudgetPreview);
+    if (fracSel) fracSel.addEventListener('change', updateBudgetPreview);
+    chks.forEach(c => c.addEventListener('change', updateBudgetPreview));
+    updateBudgetPreview();
+}
+
 function readCriteriaProfileParamsFromForm(category, modalBody) {
     const readNum = (sel) => readOptionalNumber(modalBody, sel);
+    const readBudgetChoice = () => {
+        const limitMode = modalBody.querySelector('#crit-p-budget-mode')?.value === 'methods' ? 'methods' : 'manual';
+        const budgetFraction = modalBody.querySelector('#crit-p-budget-fraction')?.value === 'third' ? 'third' : 'fifth';
+        const linkedMethodIds = limitMode === 'methods'
+            ? Array.from(modalBody.querySelectorAll('.crit-p-budget-method-chk:checked')).map(el => el.value).filter(Boolean)
+            : [];
+        return { limitMode, budgetFraction, linkedMethodIds };
+    };
+
     switch (category) {
         case 'balance': {
             const minOpWeight = readNum('#crit-p-bal-wop');
@@ -1232,34 +1585,71 @@ function readCriteriaProfileParamsFromForm(category, modalBody) {
             const maxErrorPlusU_mg = readNum('#crit-p-bal-ema');
             const maxAlpha_mg = readNum('#crit-p-bal-alpha');
             const maxBeta = readNum('#crit-p-bal-beta');
+            const { limitMode, budgetFraction, linkedMethodIds } = readBudgetChoice();
             if ([minOpWeight, maxRelUncertaintyPercent, maxErrorPlusU_mg, maxAlpha_mg, maxBeta].some(v => Number.isNaN(v))) {
                 return { error: 'Controlla che tutti i valori numerici del profilo bilancia siano validi.' };
             }
-            if (minOpWeight === null || minOpWeight <= 0 || maxRelUncertaintyPercent === null || maxRelUncertaintyPercent <= 0) {
-                return { error: 'Inserisci una Pesata Operativa W_op positiva e una Tolleranza % positiva.' };
+            if (minOpWeight === null || minOpWeight <= 0) {
+                return { error: 'Inserisci una Pesata Operativa W_op positiva.' };
             }
-            return { params: { minOpWeight, maxRelUncertaintyPercent, maxErrorPlusU_mg, maxAlpha_mg, maxBeta } };
+            if (limitMode === 'methods') {
+                if (linkedMethodIds.length === 0) {
+                    return { error: 'Seleziona almeno un metodo oppure passa a "Soglia manuale fissa".' };
+                }
+            } else if (maxRelUncertaintyPercent === null || maxRelUncertaintyPercent <= 0) {
+                return { error: 'Inserisci una Tolleranza % positiva oppure collega il profilo ai metodi.' };
+            }
+            return {
+                params: {
+                    minOpWeight,
+                    maxRelUncertaintyPercent: limitMode === 'methods' ? (maxRelUncertaintyPercent > 0 ? maxRelUncertaintyPercent : null) : maxRelUncertaintyPercent,
+                    maxErrorPlusU_mg,
+                    maxAlpha_mg,
+                    maxBeta,
+                    limitMode,
+                    budgetFraction,
+                    linkedMethodIds
+                }
+            };
         }
         case 'pipette': {
             const maxURelNominalPercent = readNum('#crit-p-pip-unom');
             const maxURelPercent = readNum('#crit-p-pip-uall');
             const checkIso8655 = Boolean(modalBody.querySelector('#crit-p-pip-iso')?.checked);
             const channelType = modalBody.querySelector('#crit-p-pip-ch')?.value || 'single';
+            const { limitMode, budgetFraction, linkedMethodIds } = readBudgetChoice();
             if (Number.isNaN(maxURelNominalPercent) || Number.isNaN(maxURelPercent)) {
                 return { error: 'I limiti U rel % della pipetta devono essere numeri validi.' };
             }
-            return { params: { channelType, checkIso8655, maxURelPercent, maxURelNominalPercent } };
+            if (limitMode === 'methods' && linkedMethodIds.length === 0) {
+                return { error: 'Seleziona almeno un metodo oppure passa a "Soglia manuale fissa".' };
+            }
+            return {
+                params: {
+                    channelType,
+                    checkIso8655,
+                    maxURelPercent: limitMode === 'methods' ? (maxURelPercent > 0 ? maxURelPercent : null) : maxURelPercent,
+                    maxURelNominalPercent,
+                    limitMode,
+                    budgetFraction,
+                    linkedMethodIds
+                }
+            };
         }
         case 'glassware': {
             const standardRef = modalBody.querySelector('#crit-p-glass-std')?.value || '';
             const maxToleranceMl = readNum('#crit-p-glass-tol');
+            const { limitMode, budgetFraction, linkedMethodIds } = readBudgetChoice();
             if (Number.isNaN(maxToleranceMl)) {
                 return { error: 'La tolleranza personalizzata della vetreria deve essere un numero valido.' };
             }
-            if (!standardRef && (maxToleranceMl === null || maxToleranceMl <= 0)) {
-                return { error: 'Scegli una tabella ISO oppure inserisci una tolleranza massima personalizzata.' };
+            if (limitMode === 'methods' && linkedMethodIds.length === 0) {
+                return { error: 'Seleziona almeno un metodo per la verifica di budget oppure disattiva l\'opzione metodi.' };
             }
-            return { params: { standardRef, maxToleranceMl } };
+            if (limitMode !== 'methods' && !standardRef && (maxToleranceMl === null || maxToleranceMl <= 0)) {
+                return { error: 'Scegli una tabella ISO, una tolleranza personalizzata o collega almeno un metodo.' };
+            }
+            return { params: { standardRef, maxToleranceMl, limitMode, budgetFraction, linkedMethodIds } };
         }
         case 'instrument': {
             const ema = readNum('#crit-p-inst-ema');
@@ -1351,10 +1741,12 @@ async function openEditCriteriaProfileModal(profile = null) {
             const catSel = modalBody.querySelector('#crit-field-cat');
             const paramsWrap = modalBody.querySelector('#crit-params-wrapper');
             bindCrmProfileParamsEvents(paramsWrap);
+            bindBudgetProfileParamsEvents(paramsWrap);
             if (catSel && paramsWrap) {
                 catSel.addEventListener('change', () => {
                     paramsWrap.innerHTML = buildCriteriaProfileParamsFieldsHTML(catSel.value, {});
                     bindCrmProfileParamsEvents(paramsWrap);
+                    bindBudgetProfileParamsEvents(paramsWrap);
                 });
             }
         },
