@@ -574,13 +574,184 @@ function actionGenerateReport(format) {
     }
 }
 
+function ensureReportSelectionsCompatibility() {
+    if (!appState.reportSettings) {
+        appState.reportSettings = getInitialAppState().reportSettings;
+        return;
+    }
+    const defaults = getInitialAppState().reportSettings;
+    if (!appState.reportSettings.grouping) appState.reportSettings.grouping = defaults.grouping;
+    if (!appState.reportSettings.representation) appState.reportSettings.representation = defaults.representation;
+    const currentSel = appState.reportSettings.selections || {};
+    const mergedSel = {};
+    Object.keys(defaults.selections).forEach(secKey => {
+        mergedSel[secKey] = {
+            ...defaults.selections[secKey],
+            ...(currentSel[secKey] || {})
+        };
+    });
+    appState.reportSettings.selections = mergedSel;
+}
+
 function gatherReportData() {
+    ensureReportSelectionsCompatibility();
     const settings = appState.reportSettings;
     const reportData = {
         title: `Report di Progetto: ${appState.project.projectName}`,
         subtitle: `Metodo: ${appState.project.method || 'N/D'}, Componente: ${appState.project.component || 'N/D'}`,
         groupedBy: settings.grouping,
         groups: []
+    };
+
+    const sanitizeReportText = (val) => {
+        if (val === null || typeof val === 'undefined') return '';
+        return String(val)
+            .replace(/≤/g, '<=')
+            .replace(/≥/g, '>=')
+            .replace(/→/g, '->')
+            .replace(/∞/g, 'inf')
+            .replace(/–|—/g, '-')
+            .replace(/·/g, '-')
+            .replace(/≈/g, '~');
+    };
+
+    const activeMethodId = appState.project?.method;
+    const activeMethodObj = activeMethodId ? appState.libraries?.methods?.[activeMethodId] : null;
+
+    const getMethodCriteriaAndBudgetBlocks = () => {
+        const blocks = [];
+        if (!activeMethodObj || typeof evaluateMethodBudgetCorrelation !== 'function') return blocks;
+        const analysis = evaluateMethodBudgetCorrelation(activeMethodId, activeMethodObj);
+        if (!analysis) return blocks;
+
+        const perf = analysis.perf;
+        const scopeLabel = (typeof METHOD_PMC_SCOPES !== 'undefined' && METHOD_PMC_SCOPES[perf.pmcScope])
+            ? METHOD_PMC_SCOPES[perf.pmcScope]
+            : 'Acque sotterranee e di scarico (PMC)';
+        const tierLabel = (typeof METHOD_CRITERIA_TIERS !== 'undefined' && METHOD_CRITERIA_TIERS[perf.sourceTier])
+            ? METHOD_CRITERIA_TIERS[perf.sourceTier].label
+            : 'Livello 3 - Metodo ufficiale';
+
+        const formatOpt = (val, suffix = '') => (val !== null && typeof val !== 'undefined' && Number.isFinite(Number(val)))
+            ? `${Number(val)}${suffix}`
+            : 'N/D';
+
+        let targetText = 'Non impostata';
+        if (analysis.hasTargetPerc && analysis.thresholds) {
+            targetText = `u_SNPA (k=1) <= ${analysis.thresholds.uTargetK1.toFixed(2)}% | U_target (k=2) <= ${analysis.thresholds.UTargetK2.toFixed(2)}%`;
+        } else if (analysis.hasTargetAbsPh && Number.isFinite(perf.uTargetAbsPh)) {
+            targetText = `+- ${(2 * perf.uTargetAbsPh).toFixed(2)} pH (k=2)`;
+        }
+
+        const criteriaKv = [
+            { key: 'Metodo Applicato', value: sanitizeReportText(activeMethodObj.name || activeMethodId) },
+            { key: 'Norma / Riferimento Ufficiale', value: sanitizeReportText(perf.standardRef || 'N/D') },
+            { key: 'Ambito di Applicazione', value: sanitizeReportText(scopeLabel) },
+            { key: 'Livello Gerarchia Criteri', value: sanitizeReportText(tierLabel) },
+            { key: 'Valore Limite di Riferimento (VL)', value: Number.isFinite(perf.refLegalLimit) ? `${perf.refLegalLimit} ${perf.limitUnit || ''}`.trim() : 'N/D' },
+            { key: 'LOQ Massimo (<= 30% VL)', value: Number.isFinite(perf.loqMax) ? `${perf.loqMax} ${perf.limitUnit || ''}${analysis.loqRatioPerc !== null ? ` (${analysis.loqRatioPerc.toFixed(1)}% VL)` : ''}` : 'N/D' },
+            { key: 'Campo di Applicazione (Range)', value: (Number.isFinite(perf.rangeMin) || Number.isFinite(perf.rangeMax)) ? `${formatOpt(perf.rangeMin, '')} - ${formatOpt(perf.rangeMax, '')} ${perf.limitUnit || ''}`.trim() : 'N/D' },
+            { key: 'Recupero Accettabile (%)', value: (Number.isFinite(perf.recoveryMin) && Number.isFinite(perf.recoveryMax)) ? `${perf.recoveryMin}% - ${perf.recoveryMax}%` : 'N/D' },
+            { key: 'Precisione Ripetibilità Max (CV%)', value: Number.isFinite(perf.cvMax) ? `${perf.cvMax}%` : `${Number(activeMethodObj.cv_perc || 0)}%` },
+            { key: 'Target Incertezza (SNPA / Norma)', value: sanitizeReportText(targetText) }
+        ];
+        if (perf.notes) {
+            criteriaKv.push({ key: 'Note Applicative', value: sanitizeReportText(perf.notes) });
+        }
+
+        blocks.push({
+            title: 'Criteri Generali del Metodo e Norma',
+            type: 'keyValue',
+            content: criteriaKv
+        });
+
+        if (analysis.hasTargetPerc && analysis.thresholds) {
+            const th = analysis.thresholds;
+            const budgetRows = [
+                ['Ripetibilità (CV% metodo)', `${Number(activeMethodObj.cv_perc || 0).toFixed(2)}%`, `${analysis.uRepK1.toFixed(2)}%`, `Consigliato <= ${th.cvUpperSuggested.toFixed(2)}%`],
+                ['Controllo Taratura (ICV rett.)', `+- ${Number(activeMethodObj.u_icv_perc || 0).toFixed(2)}%`, `${analysis.uIcvK1.toFixed(2)}%`, `<= 1/3 u_target (${th.icvUpperHalfWidth.toFixed(2)}% semiamp.)`],
+                ['CRM / Riferimento (U k=2)', `${Number(activeMethodObj.u_rif_perc || 0).toFixed(2)}%`, `${analysis.uCrmK1.toFixed(2)}%`, `Trascurabile <= ${th.UNegligibleK2.toFixed(2)}% | Max <= ${th.UUpperK2.toFixed(2)}%`],
+                ['Base Garantita (CV + ICV + CRM)', `U (k=2) = ${analysis.UBaseWithCrmK2.toFixed(2)}%`, `${analysis.uBaseWithCrmK1.toFixed(2)}%`, `Saturazione budget: ${analysis.saturationPerc.toFixed(1)}%`],
+                ['Margine Residuo Preparazione', `U_prep max (k=2) <= ${analysis.UPrepMarginK2.toFixed(2)}%`, `u_prep <= ${analysis.uPrepMarginK1.toFixed(2)}%`, analysis.uPrepMarginK1 > 0 ? 'Margine disponibile per vetreria/pipette/bilance' : 'Margine azzerato (fuori budget)']
+            ];
+            blocks.push({
+                title: 'Scomposizione Budget Incertezza (Soglie Metodo)',
+                type: 'table',
+                content: {
+                    headers: ['Contributo / Voce', 'Criterio Impostato', 'u (k=1) %', 'Soglia / Stato Budget'],
+                    rows: budgetRows.map(r => r.map(sanitizeReportText))
+                }
+            });
+        }
+
+        const summaryLines = [
+            `Esito Budget Metodo: ${sanitizeReportText(analysis.statusLabel)}`,
+            ...(analysis.findings || []).map(f => `- ${sanitizeReportText(f)}`)
+        ];
+        blocks.push({
+            title: 'Sintesi Budget Incertezza',
+            type: 'summary',
+            content: summaryLines.join('<br>')
+        });
+
+        return blocks;
+    };
+
+    const getMethodSuitabilityBlocks = (sampleId, idoneitaSelections, stdUncResultOverride = null) => {
+        const blocks = [];
+        if (!idoneitaSelections?.congruenza_snpa) return blocks;
+        if (!activeMethodObj || typeof evaluateMethodSampleAcceptability !== 'function') return blocks;
+        const sample = appState.samples.find(s => s.id === sampleId);
+        const result = appState.results[sampleId];
+        if (!sample || !result) return blocks;
+
+        const stdRes = stdUncResultOverride || calculateExpandedUncertainty(sampleId, appState);
+        const guarRes = (appState.ui?.showGuaranteedUncertainty && typeof calculateGuaranteedExpandedUncertainty === 'function')
+            ? calculateGuaranteedExpandedUncertainty(sampleId, appState)
+            : null;
+
+        const evalRes = evaluateMethodSampleAcceptability({
+            sample,
+            result,
+            standardUncResult: stdRes,
+            guaranteedUncResult: guarRes,
+            methodId: activeMethodId,
+            method: activeMethodObj
+        });
+        if (!evalRes || !Array.isArray(evalRes.checks) || evalRes.checks.length === 0) return blocks;
+
+        const statusBadgeText = evalRes.overallStatus === 'ok'
+            ? 'IDONEO ALLO SCOPO'
+            : (evalRes.overallStatus === 'fail' ? 'NON CONFORME AI CRITERI' : 'IDONEITA PARZIALE / DA COMPLETARE');
+
+        blocks.push({
+            title: 'Sintesi Idoneità Campione',
+            type: 'keyValue',
+            content: [
+                { key: 'Metodo / Norma', value: sanitizeReportText(`${evalRes.methodName} (${evalRes.perf.standardRef || 'N/D'})`) },
+                { key: 'Giudizio Complessivo', value: sanitizeReportText(statusBadgeText) }
+            ]
+        });
+
+        blocks.push({
+            title: 'Verifiche Prestazionali e Congruenza SNPA',
+            type: 'table',
+            content: {
+                headers: ['Requisito Verificato', 'Valore Rilevato', 'Criterio / Limite', 'Esito', 'Note'],
+                rows: evalRes.checks.map(chk => {
+                    const esitoText = chk.status === 'ok' ? 'OK' : (chk.status === 'fail' ? 'NON CONFORME' : 'ATTENZIONE');
+                    return [
+                        sanitizeReportText(chk.label),
+                        sanitizeReportText(chk.actualText),
+                        sanitizeReportText(chk.criterionText),
+                        esitoText,
+                        sanitizeReportText(chk.note)
+                    ];
+                })
+            }
+        });
+
+        return blocks;
     };
 
     // Helper functions to generate data blocks for each section (for extended view)
@@ -884,22 +1055,92 @@ function gatherReportData() {
                 selection: 'risultati',
                 getValue: (sample, id) => getMemoizedExpandedUncertainty(id)?.U_rel_perc,
             },
+            'Giudizio Metodo': {
+                section: 'idoneita',
+                selection: 'congruenza_snpa',
+                getValue: (sample, id) => {
+                    const ev = getMemoizedMethodSuitability(sample, id);
+                    if (!ev) return '-';
+                    return ev.overallStatus === 'ok' ? 'IDONEO' : (ev.overallStatus === 'fail' ? 'NON CONFORME' : 'PARZIALE');
+                }
+            },
+            'Congruenza SNPA': {
+                section: 'idoneita',
+                selection: 'congruenza_snpa',
+                getValue: (sample, id) => {
+                    const ev = getMemoizedMethodSuitability(sample, id);
+                    const chk = ev?.checks?.find(c => c.key === 'snpa_uncertainty' || c.key === 'ph_uncertainty');
+                    if (!chk) return '-';
+                    const tag = chk.status === 'ok' ? 'OK' : (chk.status === 'fail' ? 'NO' : 'ATT.');
+                    return sanitizeReportText(`${tag} - ${chk.actualText}`);
+                }
+            },
+            'u_SNPA Target (%)': {
+                section: 'idoneita',
+                selection: 'congruenza_snpa',
+                getValue: (sample, id) => {
+                    const ev = getMemoizedMethodSuitability(sample, id);
+                    if (!ev?.perf) return '-';
+                    if (Number.isFinite(ev.perf.uTargetSnpaPerc) && ev.perf.uTargetSnpaPerc > 0) {
+                        return `${ev.perf.uTargetSnpaPerc.toFixed(2)}% (k=1)`;
+                    }
+                    if (Number.isFinite(ev.perf.uTargetAbsPh) && ev.perf.uTargetAbsPh > 0) {
+                        return `+-${(2 * ev.perf.uTargetAbsPh).toFixed(2)} pH (k=2)`;
+                    }
+                    return '-';
+                }
+            },
+            'Sensibilità LOQ': {
+                section: 'idoneita',
+                selection: 'congruenza_snpa',
+                getValue: (sample, id) => {
+                    const ev = getMemoizedMethodSuitability(sample, id);
+                    const chk = ev?.checks?.find(c => c.key === 'loq');
+                    if (!chk) return '-';
+                    const tag = chk.status === 'ok' ? 'OK' : (chk.status === 'fail' ? 'NO' : 'ATT.');
+                    return sanitizeReportText(`${tag} - ${chk.actualText}`);
+                }
+            },
+        };
+
+        const methodSuitabilityCache = new Map();
+        const getMemoizedMethodSuitability = (sample, id) => {
+            if (!methodSuitabilityCache.has(id)) {
+                if (!activeMethodObj || typeof evaluateMethodSampleAcceptability !== 'function') {
+                    methodSuitabilityCache.set(id, null);
+                } else {
+                    const stdRes = getMemoizedExpandedUncertainty(id);
+                    const guarRes = (appState.ui?.showGuaranteedUncertainty && typeof calculateGuaranteedExpandedUncertainty === 'function')
+                        ? calculateGuaranteedExpandedUncertainty(id, appState)
+                        : null;
+                    methodSuitabilityCache.set(id, evaluateMethodSampleAcceptability({
+                        sample,
+                        result: appState.results[id],
+                        standardUncResult: stdRes,
+                        guaranteedUncResult: guarRes,
+                        methodId: activeMethodId,
+                        method: activeMethodObj
+                    }));
+                }
+            }
+            return methodSuitabilityCache.get(id);
         };
 
         const orderedParamNames = [
             'Nome campione', 'Unità di misura', 'Valore nominale', 'Media',
-            'Scarto tipo', 'CV%', 'r', 'r%', 'R%', 'U', 'U%'
+            'Scarto tipo', 'CV%', 'r', 'r%', 'R%', 'U', 'U%',
+            'Giudizio Metodo', 'Congruenza SNPA', 'u_SNPA Target (%)', 'Sensibilità LOQ'
         ];
 
         const activeParams = orderedParamNames.filter(name => {
             const param = paramDefinitions[name];
-            // La sezione 'estesa' non ha un trattino nel nome dello stato.
-            const sectionNameInState = param.section.replace(/-/g, '');
             return settings.selections[param.section]?.[param.selection];
         });
 
-        if (activeParams.length === 0) {
-            showToast("Per il report compatto, selezionare almeno una voce dalle sezioni indicate (es. 'Dati grezzi', 'Statistiche descrittive', 'Risultati finali').", 'warning');
+        const methodBudgetBlocks = settings.selections.idoneita?.criteri_budget ? getMethodCriteriaAndBudgetBlocks() : [];
+
+        if (activeParams.length === 0 && methodBudgetBlocks.length === 0) {
+            showToast("Per il report compatto, selezionare almeno una voce dalle sezioni indicate (es. 'Dati grezzi', 'Statistiche descrittive', 'Risultati finali' o 'Idoneità del metodo').", 'warning');
             return null;
         }
 
@@ -912,45 +1153,71 @@ function gatherReportData() {
             return value;
         };
 
-        if (settings.grouping === 'sample') {
-            const headers = ['Componente', ...activeParams];
-            const rows = appState.samples.map(sample => {
-                const row = [componentName];
-                activeParams.forEach(paramName => {
-                    const paramDef = paramDefinitions[paramName];
-                    const value = paramDef.getValue(sample, sample.id);
-                    row.push(formatValue(value));
-                });
-                return row;
-            });
+        if (methodBudgetBlocks.length > 0 && activeMethodObj) {
             reportData.groups.push({
-                groupTitle: 'Report Compatto per Campione',
-                items: [{ itemTitle: 'Tabella Riassuntiva', blocks: [{ type: 'table', content: { headers, rows } }] }]
-            });
-        } else { // grouping by feature
-            const headers = ['Componente', 'Caratteristica', ...appState.samples.map(s => s.name)];
-            const rows = activeParams.map(paramName => {
-                const row = [componentName, paramName];
-                appState.samples.forEach(sample => {
-                    const paramDef = paramDefinitions[paramName];
-                    const value = paramDef.getValue(sample, sample.id);
-                    row.push(formatValue(value));
-                });
-                return row;
-            });
-            reportData.groups.push({
-                groupTitle: 'Report Compatto per Caratteristica',
-                items: [{ itemTitle: 'Tabella Riassuntiva', blocks: [{ type: 'table', content: { headers, rows } }] }]
+                groupTitle: 'Criteri e Budget Metodo',
+                items: [{
+                    itemTitle: sanitizeReportText(activeMethodObj.name || activeMethodId),
+                    blocks: methodBudgetBlocks
+                }]
             });
         }
 
+        if (activeParams.length > 0) {
+            if (settings.grouping === 'sample') {
+                const headers = ['Componente', ...activeParams];
+                const rows = appState.samples.map(sample => {
+                    const row = [componentName];
+                    activeParams.forEach(paramName => {
+                        const paramDef = paramDefinitions[paramName];
+                        const value = paramDef.getValue(sample, sample.id);
+                        row.push(formatValue(value));
+                    });
+                    return row;
+                });
+                reportData.groups.push({
+                    groupTitle: 'Report Compatto per Campione',
+                    items: [{ itemTitle: 'Tabella Riassuntiva', blocks: [{ type: 'table', content: { headers, rows } }] }]
+                });
+            } else { // grouping by feature
+                const headers = ['Componente', 'Caratteristica', ...appState.samples.map(s => s.name)];
+                const rows = activeParams.map(paramName => {
+                    const row = [componentName, paramName];
+                    appState.samples.forEach(sample => {
+                        const paramDef = paramDefinitions[paramName];
+                        const value = paramDef.getValue(sample, sample.id);
+                        row.push(formatValue(value));
+                    });
+                    return row;
+                });
+                reportData.groups.push({
+                    groupTitle: 'Report Compatto per Caratteristica',
+                    items: [{ itemTitle: 'Tabella Riassuntiva', blocks: [{ type: 'table', content: { headers, rows } }] }]
+                });
+            }
+        }
+
     } else { // 'extended' representation (original logic)
+        if (settings.selections.idoneita?.criteri_budget) {
+            const methodBudgetBlocks = getMethodCriteriaAndBudgetBlocks();
+            if (methodBudgetBlocks.length > 0 && activeMethodObj) {
+                reportData.groups.push({
+                    groupTitle: 'Criteri e Budget Metodo',
+                    items: [{
+                        itemTitle: sanitizeReportText(activeMethodObj.name || activeMethodId),
+                        blocks: methodBudgetBlocks
+                    }]
+                });
+            }
+        }
+
         const featureMap = {
             'Analisi Statistica': (sampleId) => getStatisticaBlocks(sampleId, settings.selections.statistica),
             'Incertezza di Preparazione': (sampleId) => getPreparazioneBlocks(sampleId, settings.selections.preparazione),
             'Incertezza di Taratura da Retta': (sampleId) => getTaraturaRettaBlocks(sampleId, settings.selections['taratura-retta']),
             'Incertezza di Taratura da FR': (sampleId) => getTaraturaFrBlocks(sampleId, settings.selections['taratura-fr']),
-            'Incertezza Estesa': (sampleId) => getEstesaBlocks(sampleId, settings.selections.estesa)
+            'Incertezza Estesa': (sampleId) => getEstesaBlocks(sampleId, settings.selections.estesa),
+            'Idoneità Metodo e SNPA': (sampleId) => getMethodSuitabilityBlocks(sampleId, settings.selections.idoneita)
         };
         const featureNames = Object.keys(featureMap);
 
@@ -1025,6 +1292,7 @@ function setupReportEventListeners() {
     };
 
     reportContainer.addEventListener('change', e => {
+        ensureReportSelectionsCompatibility();
         const target = e.target;
         const id = target.id;
 
@@ -1073,7 +1341,11 @@ function setupReportEventListeners() {
     if (tabButton) {
         new MutationObserver((mutations) => {
             if (mutations[0].target.classList.contains('active')) {
-                document.querySelector(`input[name="report-grouping"][value="${appState.reportSettings.grouping}"]`).checked = true;
+                ensureReportSelectionsCompatibility();
+                const grpRadio = document.querySelector(`input[name="report-grouping"][value="${appState.reportSettings.grouping}"]`);
+                if (grpRadio) grpRadio.checked = true;
+                const reprRadio = document.querySelector(`input[name="report-representation"][value="${appState.reportSettings.representation}"]`);
+                if (reprRadio) reprRadio.checked = true;
                 for (const section in appState.reportSettings.selections) {
                     for (const item in appState.reportSettings.selections[section]) {
                         const itemKey = item.replace(/_/g, '-');

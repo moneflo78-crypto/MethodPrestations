@@ -409,6 +409,10 @@ function getInitialAppState() {
                 estesa: {
                     riepilogo: false,
                     risultati: false,
+                },
+                idoneita: {
+                    criteri_budget: false,
+                    congruenza_snpa: false,
                 }
             }
         },
