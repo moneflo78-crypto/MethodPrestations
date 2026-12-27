@@ -4002,3 +4002,218 @@ function setupCalibrationAtlasEventListeners() {
         });
     }
 }
+
+function findAtlasAssetByLibraryKey(category, libraryKey) {
+    if (!libraryKey) return null;
+    const atlas = ensureCalibrationAtlas();
+    const keyLower = String(libraryKey).trim().toLowerCase();
+    return (atlas.assets || []).find(a =>
+        a && a.category === category && (
+            a.linkedLibraryKey === libraryKey ||
+            (a.code && a.code.trim().toLowerCase() === keyLower)
+        )
+    ) || null;
+}
+
+function evaluateAtlasAssetUsageWarning(asset, usageRole = '') {
+    if (!asset) return null;
+    const atlas = ensureCalibrationAtlas();
+    const warningDays = Number(atlas.expiryWarningDays) > 0 ? Number(atlas.expiryWarningDays) : 30;
+    const activeCert = getActiveAtlasCertificate(asset);
+    const expiryStatus = evaluateCertificateExpiryStatus(activeCert, warningDays);
+    const acc = activeCert?.acceptabilityCheck || {};
+    const issues = [];
+    let severity = 'info';
+
+    if (expiryStatus.code === 'expired') {
+        severity = 'critical';
+        issues.push(`Certificato scaduto (${expiryStatus.label})`);
+    } else if (expiryStatus.code === 'expiring') {
+        if (severity !== 'critical') severity = 'warning';
+        issues.push(`Certificato in scadenza (${expiryStatus.label})`);
+    } else if (expiryStatus.code === 'none') {
+        if (severity !== 'critical') severity = 'warning';
+        issues.push('Certificato o data di scadenza mancanti in Atlante');
+    }
+
+    if (acc.outOfService || acc.status === 'non_conforme') {
+        severity = 'critical';
+        issues.push(acc.outOfService ? 'Strumento/materiale segnalato FUORI SERVIZIO in Atlante' : 'Conferma metrologica NON CONFORME');
+    } else if (acc.status === 'con_riserva') {
+        if (severity !== 'critical') severity = 'warning';
+        issues.push('Conferma metrologica Con riserva (Zona di guardia ILAC-G8)');
+    }
+
+    if (issues.length === 0) return null;
+
+    return {
+        assetId: asset.id,
+        category: asset.category,
+        code: asset.code || asset.name,
+        name: asset.name || asset.code,
+        usageRole,
+        certNumber: activeCert?.certificateNumber || '-',
+        expiryDate: activeCert?.expiryDate || '',
+        severity,
+        issues
+    };
+}
+
+function collectAtlasEquipmentWarningsForSample(sampleId) {
+    const atlas = ensureCalibrationAtlas();
+    if (!Array.isArray(atlas.assets) || atlas.assets.length === 0) return [];
+    const sample = (appState.samples || []).find(s => s.id == sampleId);
+    if (!sample) return [];
+
+    const refs = new Map();
+    const addRef = (category, libraryKey, role) => {
+        if (!libraryKey) return;
+        const mapKey = `${category}::${libraryKey}`;
+        if (!refs.has(mapKey)) {
+            refs.set(mapKey, { category, libraryKey, roles: new Set() });
+        }
+        if (role) refs.get(mapKey).roles.add(role);
+    };
+
+    if (sample.mode === 'sst') {
+        if (sample.balanceId) addRef('balance', sample.balanceId, 'Bilancia SST');
+        if (sample.glasswareId) addRef('glassware', sample.glasswareId, 'Vetreria SST');
+    }
+
+    const spikeData = appState.spikeUncertainty?.[sample.id];
+    if (spikeData && Array.isArray(spikeData.steps)) {
+        spikeData.steps.forEach(step => {
+            if (step.flask) addRef('glassware', step.flask, 'Matraccio Matrix Spike');
+            (step.withdrawals || []).forEach(w => {
+                if (w.pipette) addRef('pipette', w.pipette, 'Pipetta Matrix Spike');
+            });
+        });
+    }
+
+    (appState.treatments || [])
+        .filter(ts => ts.sampleId == sample.id)
+        .forEach(ts => {
+            (ts.treatments || []).forEach(t => {
+                if (t.dilutionFlask) addRef('glassware', t.dilutionFlask, 'Matraccio trattamento');
+                if (t.initialVolumeFlask) addRef('glassware', t.initialVolumeFlask, 'Matraccio iniziale');
+                if (t.finalVolumeFlask) addRef('glassware', t.finalVolumeFlask, 'Matraccio finale');
+                if (t.addedSolventPipette) addRef('pipette', t.addedSolventPipette, 'Pipetta solvente');
+                (t.withdrawals || []).forEach(w => {
+                    if (w.pipette) addRef('pipette', w.pipette, 'Pipetta prelievo');
+                });
+                (t.finalVolumeAliquots || []).forEach(al => {
+                    if (al.pipette) addRef('pipette', al.pipette, 'Pipetta estrazione');
+                });
+            });
+        });
+
+    const warnings = [];
+    const seenAssets = new Set();
+
+    refs.forEach(({ category, libraryKey, roles }) => {
+        const asset = findAtlasAssetByLibraryKey(category, libraryKey);
+        if (!asset || seenAssets.has(asset.id)) return;
+        const w = evaluateAtlasAssetUsageWarning(asset, Array.from(roles).join(', '));
+        if (w) {
+            seenAssets.add(asset.id);
+            warnings.push(w);
+        }
+    });
+
+    // Verifica opzionale CRM in Atlante collegato al codice/lotto Spike o al metodo del progetto
+    const refMat = appState.spikeUncertainty?.useCommonReferenceMaterial
+        ? appState.spikeUncertainty?.commonReferenceMaterial
+        : spikeData?.referenceMaterial;
+    const methodId = appState.project?.method;
+
+    (atlas.assets || []).filter(a => a.category === 'crm').forEach(crmAsset => {
+        if (seenAssets.has(crmAsset.id)) return;
+        let matchedRole = '';
+        if (refMat) {
+            const pCode = String(refMat.productCode || '').trim().toLowerCase();
+            const pLot = String(refMat.lot || '').trim().toLowerCase();
+            if ((pCode && crmAsset.code?.trim().toLowerCase() === pCode) ||
+                (pLot && crmAsset.serialOrLot?.trim().toLowerCase() === pLot)) {
+                matchedRole = 'CRM Spike';
+            }
+        }
+        if (!matchedRole && methodId && crmAsset.criteriaProfileId && typeof getAtlasCriteriaProfileById === 'function') {
+            const prof = getAtlasCriteriaProfileById(crmAsset.criteriaProfileId);
+            if (prof?.params?.limitMode === 'methods' && Array.isArray(prof.params.linkedMethodIds) && prof.params.linkedMethodIds.includes(methodId)) {
+                matchedRole = 'CRM collegato al metodo';
+            }
+        }
+        if (matchedRole) {
+            const w = evaluateAtlasAssetUsageWarning(crmAsset, matchedRole);
+            if (w) {
+                seenAssets.add(crmAsset.id);
+                warnings.push(w);
+            }
+        }
+    });
+
+    return warnings;
+}
+
+function collectAtlasEquipmentWarningsForProject() {
+    const allByAsset = new Map();
+    (appState.samples || []).forEach(sample => {
+        collectAtlasEquipmentWarningsForSample(sample.id).forEach(w => {
+            if (!allByAsset.has(w.assetId)) {
+                allByAsset.set(w.assetId, { ...w, samples: new Set([sample.name || `Campione ${sample.id}`]) });
+            } else {
+                allByAsset.get(w.assetId).samples.add(sample.name || `Campione ${sample.id}`);
+            }
+        });
+    });
+    return Array.from(allByAsset.values()).map(item => ({
+        ...item,
+        sampleNames: Array.from(item.samples)
+    }));
+}
+
+function openAtlasSectionFromWarning(assetId = null) {
+    if (assetId && appState?.ui) {
+        appState.ui.atlasExpandedAssetId = assetId;
+    }
+    const libTab = document.getElementById('tab-librerie');
+    if (libTab) libTab.click();
+    const atlasSubtab = document.getElementById('subtab-atlante');
+    if (atlasSubtab) atlasSubtab.click();
+}
+
+function renderAtlasNonBlockingWarningsHTML(warnings) {
+    if (!Array.isArray(warnings) || warnings.length === 0) return '';
+    const hasCritical = warnings.some(w => w.severity === 'critical');
+    const borderCls = hasCritical ? 'border-red-400 bg-red-50' : 'border-amber-400 bg-amber-50';
+    const titleCls = hasCritical ? 'text-red-900' : 'text-amber-900';
+
+    const itemsHTML = warnings.map(w => {
+        const badge = w.severity === 'critical'
+            ? '<span class="px-1.5 py-0.5 text-[11px] font-bold rounded bg-red-100 text-red-800">ATTENZIONE CRITICA</span>'
+            : '<span class="px-1.5 py-0.5 text-[11px] font-bold rounded bg-amber-100 text-amber-900">AVVISO</span>';
+        return `
+            <li class="flex flex-wrap items-center justify-between gap-2 py-1 border-b border-black/5 last:border-b-0">
+                <div>
+                    ${badge}
+                    <strong class="ml-1">${escapeHtml(w.name)}</strong>
+                    ${w.usageRole ? `<span class="text-gray-600">(${escapeHtml(w.usageRole)})</span>` : ''}
+                    — ${escapeHtml(w.issues.join(' · '))}
+                </div>
+                <button type="button" onclick="openAtlasSectionFromWarning('${escapeHtml(w.assetId)}')" class="text-xs font-semibold text-indigo-700 hover:underline whitespace-nowrap">
+                    Apri in Atlante &rarr;
+                </button>
+            </li>
+        `;
+    }).join('');
+
+    return `
+        <div class="mt-3 mb-4 p-3 rounded-lg border-l-4 ${borderCls} text-xs">
+            <div class="font-bold ${titleCls} mb-1">
+                Avviso non bloccante — Stato certificati in Atlante Tarature (il calcolo resta valido, verificare lo stato metrologico):
+            </div>
+            <ul class="space-y-1 text-gray-800">${itemsHTML}</ul>
+        </div>
+    `;
+}
+

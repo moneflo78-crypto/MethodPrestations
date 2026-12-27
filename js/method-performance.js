@@ -478,7 +478,7 @@ function getLinkedAtlasProfilesSummaryForMethod(methodId) {
     if (typeof ensureAtlasCriteriaProfiles !== 'function') return [];
     const profiles = ensureAtlasCriteriaProfiles();
     return profiles.filter(p =>
-        p?.category === 'crm' &&
+        ['crm', 'balance', 'pipette', 'glassware'].includes(p?.category) &&
         p?.params?.limitMode === 'methods' &&
         Array.isArray(p?.params?.linkedMethodIds) &&
         p.params.linkedMethodIds.includes(methodId)
@@ -852,9 +852,10 @@ async function openMethodBudgetAnalysisModal(methodId) {
     }
 
     const findingsHTML = analysis.findings.map(f => `<li>• ${escapeHtml(f)}</li>`).join('');
+    const catShortLabel = { crm: 'CRM', balance: 'Bilancia', pipette: 'Pipetta', glassware: 'Vetreria' };
     const linkedProfilesHTML = linkedProfiles.length > 0
-        ? linkedProfiles.map(p => `<span class="inline-block px-2 py-0.5 bg-indigo-100 text-indigo-800 rounded text-xs font-medium mr-1 mb-1">${escapeHtml(p.name)}</span>`).join('')
-        : '<span class="text-xs text-gray-500 italic">Nessun profilo CRM dell\'Atlante Tarature attualmente collegato a questo metodo.</span>';
+        ? linkedProfiles.map(p => `<span class="inline-block px-2 py-0.5 bg-indigo-100 text-indigo-800 rounded text-xs font-medium mr-1 mb-1">${escapeHtml(catShortLabel[p.category] || p.category)}: ${escapeHtml(p.name)}</span>`).join('')
+        : '<span class="text-xs text-gray-500 italic">Nessun profilo dell\'Atlante Tarature (CRM, bilance, pipette o vetreria) attualmente collegato a questo metodo.</span>';
 
     await formModal.show({
         title: `Budget Incertezza & Criteri Metodo — ${method.name}`,
@@ -879,7 +880,7 @@ async function openMethodBudgetAnalysisModal(methodId) {
                 </div>
 
                 <div class="p-3 bg-white border rounded-md text-xs">
-                    <div class="font-semibold text-gray-800 mb-1">Profili CRM collegati nell'Atlante Tarature:</div>
+                    <div class="font-semibold text-gray-800 mb-1">Profili collegati nell'Atlante Tarature (CRM, Bilance, Pipette, Vetreria):</div>
                     <div>${linkedProfilesHTML}</div>
                 </div>
             </div>
