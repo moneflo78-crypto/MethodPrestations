@@ -120,6 +120,7 @@ function actionImportLibraries(event) {
                     balances: ensureSection('balances', deepCopy(DEFAULT_BALANCES_LIBRARY)),
                     methods: ensureSection('methods', deepCopy(DEFAULT_METHODS_LIBRARY)),
                     calibrationAtlas: ensureSection('calibrationAtlas', deepCopy(DEFAULT_CALIBRATION_ATLAS)),
+                    iqcCharts: Array.isArray(loadedLibraries.iqcCharts) ? loadedLibraries.iqcCharts : deepCopy(appState.libraries?.iqcCharts || []),
                     revision: loadedLibraries.revision || new Date().toISOString()
                 };
                 if (!mergedLibraries.calibrationAtlas || !Array.isArray(mergedLibraries.calibrationAtlas.assets)) {
@@ -191,6 +192,9 @@ function actionLoadLibraries() {
                 }
                 if (!loadedLibraries.calibrationAtlas || !Array.isArray(loadedLibraries.calibrationAtlas.assets)) {
                     loadedLibraries.calibrationAtlas = deepCopy(DEFAULT_CALIBRATION_ATLAS);
+                }
+                if (!Array.isArray(loadedLibraries.iqcCharts)) {
+                    loadedLibraries.iqcCharts = [];
                 }
 
                 // Merge missing default items (e.g. Class A Cylinders)

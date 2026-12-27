@@ -717,6 +717,9 @@ function renderLibraries() {
     if (typeof renderCalibrationAtlas === 'function') {
         renderCalibrationAtlas();
     }
+    if (typeof renderIqcChartsSection === 'function') {
+        renderIqcChartsSection();
+    }
 }
 
 function renderLibraryTabs() {
@@ -730,6 +733,8 @@ function renderLibraryTabs() {
     document.getElementById('subcontent-metodi').classList.toggle('hidden', activeSubTab !== 'metodi');
     const atlanteEl = document.getElementById('subcontent-atlante');
     if (atlanteEl) atlanteEl.classList.toggle('hidden', activeSubTab !== 'atlante');
+    const iqcEl = document.getElementById('subcontent-carte-iqc');
+    if (iqcEl) iqcEl.classList.toggle('hidden', activeSubTab !== 'carte-iqc');
     document.getElementById('subcontent-criteri').classList.toggle('hidden', activeSubTab !== 'criteri');
 }
 
@@ -1992,6 +1997,18 @@ function renderExpandedUncertainty() {
             if (atlasWarnings.length > 0) {
                 content += renderAtlasNonBlockingWarningsHTML(atlasWarnings);
             }
+        }
+
+        // --- 5. Registrazione rapida in Carta di Controllo IQC ---
+        if (typeof openIqcPointFromSampleModal === 'function' && appState.results[sample.id]?.statistics) {
+            content += `
+                <div class="mt-2 mb-6 flex justify-end">
+                    <button type="button" onclick="openIqcPointFromSampleModal(${JSON.stringify(sample.id)})"
+                        class="text-xs font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200 px-3 py-1.5 rounded-md hover:bg-indigo-100 transition">
+                        + Registra "${escapeHtml(sample.name)}" in Carta di Controllo IQC
+                    </button>
+                </div>
+            `;
         }
     });
 

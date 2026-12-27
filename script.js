@@ -29,6 +29,9 @@ function main() {
     if (typeof setupCalibrationAtlasEventListeners === 'function') {
         setupCalibrationAtlasEventListeners();
     }
+    if (typeof setupIqcChartsEventListeners === 'function') {
+        setupIqcChartsEventListeners();
+    }
 
     // --- Event Listeners Scheda Report Progetto ---
     document.getElementById('btn-export-pdf').addEventListener('click', () => actionGenerateReport('pdf'));

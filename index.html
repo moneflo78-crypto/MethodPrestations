@@ -344,6 +344,9 @@
                             <button data-subtab-name="atlante" id="subtab-atlante" class="subtab-btn whitespace-nowrap pb-2 px-1 border-b-2 font-medium text-md text-gray-500 hover:text-blue-600 hover:border-blue-300">
                                 Atlante Tarature
                             </button>
+                            <button data-subtab-name="carte-iqc" id="subtab-carte-iqc" class="subtab-btn whitespace-nowrap pb-2 px-1 border-b-2 font-medium text-md text-gray-500 hover:text-blue-600 hover:border-blue-300">
+                                Carte di Controllo IQC
+                            </button>
                         </nav>
                     </div>
 
@@ -531,6 +534,10 @@
                         <div id="atlas-empty-state" class="p-6 text-center bg-gray-50 border rounded-lg hidden">
                             <!-- Stato vuoto generato da JS -->
                         </div>
+                    </div>
+
+                    <div id="subcontent-carte-iqc" class="hidden">
+                        <!-- Contenuto Carte di Controllo IQC generato da js/iqc-charts.js -->
                     </div>
 
                     <div id="subcontent-criteri" class="hidden">
@@ -843,6 +850,7 @@
     <script src="js/calibration-pdf-reader.js"></script>
     <script src="js/calibration-criteria.js"></script>
     <script src="js/calibration-atlas.js"></script>
+    <script src="js/iqc-charts.js"></script>
     <script src="js/reports.js"></script>
     <script src="js/validation.js"></script>
     <script src="script.js"></script>
