@@ -719,8 +719,13 @@ function actionRemoveSpikeWithdrawal(sampleId, stepId, withdrawalId) {
     actionCalculateSpikeUncertainty(sampleId);
 }
 
+const ATLAS_LOCKED_CRM_FIELDS = new Set(['initialConcentration', 'initialUncertainty', 'unit', 'productCode', 'lot']);
+
 function actionUpdateCommonSpikeState(field, value) {
     const commonRef = appState.spikeUncertainty.commonReferenceMaterial;
+    if (commonRef.atlasCrmAssetId && ATLAS_LOCKED_CRM_FIELDS.has(field)) {
+        return;
+    }
     if (commonRef.hasOwnProperty(field)) {
         commonRef[field] = value;
         setDirty();
@@ -739,6 +744,10 @@ function _updateSpikeStateFromInput({ sampleId, stepId, withdrawalId, field, val
     const sampleState = appState.spikeUncertainty[sampleId];
     if (!sampleState) return;
 
+    if (!stepId && !withdrawalId && sampleState.atlasCrmAssetId && ATLAS_LOCKED_CRM_FIELDS.has(field)) {
+        return;
+    }
+
     if (stepId && withdrawalId) {
         const step = sampleState.steps.find(s => s.id === stepId);
         const withdrawal = step?.withdrawals.find(w => w.id === withdrawalId);
@@ -754,6 +763,10 @@ function _updateSpikeStateFromInput({ sampleId, stepId, withdrawalId, field, val
 function actionUpdateSpikeState({ sampleId, stepId, withdrawalId, field, value }) {
     const sampleState = appState.spikeUncertainty[sampleId];
     if (!sampleState) return;
+
+    if (!stepId && !withdrawalId && sampleState.atlasCrmAssetId && ATLAS_LOCKED_CRM_FIELDS.has(field)) {
+        return;
+    }
 
     if (stepId && withdrawalId) {
         const step = sampleState.steps.find(s => s.id === stepId);
@@ -868,6 +881,10 @@ function actionUpdateCalSolState({ pointId, stepId, withdrawalId, field, value }
     const pointState = appState.calibrationSolutionUncertainty[pointId];
     if (!pointState) return;
 
+    if (!stepId && !withdrawalId && pointState.atlasCrmAssetId && ATLAS_LOCKED_CRM_FIELDS.has(field)) {
+        return;
+    }
+
     if (stepId && withdrawalId) {
         const step = pointState.steps.find(s => s.id === stepId);
         const withdrawal = step?.withdrawals.find(w => w.id === withdrawalId);
@@ -884,6 +901,97 @@ function actionUpdateCalSolState({ pointId, stepId, withdrawalId, field, value }
     }
     setDirty();
     actionCalculateCalibrationSolutionUncertainty(pointId);
+}
+
+function actionUpdatePreparationAtlasCrm({ scope, targetId, mode, assetId = '', componentIndex = 0, showAll = false }) {
+    let targetState = null;
+    if (scope === 'common') {
+        targetState = appState.spikeUncertainty?.commonReferenceMaterial;
+    } else if (scope === 'sample') {
+        targetState = appState.spikeUncertainty?.[targetId];
+    } else if (scope === 'calsol') {
+        if (!appState.calibrationSolutionUncertainty[targetId]) {
+            appState.calibrationSolutionUncertainty[targetId] = {
+                initialConcentration: null,
+                initialUncertainty: null,
+                unit: 'mg/L',
+                steps: []
+            };
+        }
+        targetState = appState.calibrationSolutionUncertainty[targetId];
+    }
+    if (!targetState) return;
+
+    const triggerRecalc = () => {
+        if (scope === 'common') {
+            (appState.samples || []).forEach(sample => {
+                const res = appState.results?.[sample.id];
+                if (res && res.statistics && !res.error && sample.expectedValue !== null && sample.expectedValue !== '') {
+                    actionCalculateSpikeUncertainty(sample.id);
+                }
+            });
+        } else if (scope === 'sample') {
+            const sample = (appState.samples || []).find(s => String(s.id) === String(targetId));
+            const res = sample ? appState.results?.[sample.id] : null;
+            if (sample && res && res.statistics && !res.error && sample.expectedValue !== null && sample.expectedValue !== '') {
+                actionCalculateSpikeUncertainty(sample.id);
+            }
+        } else if (scope === 'calsol') {
+            actionCalculateCalibrationSolutionUncertainty(targetId);
+        }
+    };
+
+    if (mode === 'toggle-show-all') {
+        targetState.atlasCrmShowAll = Boolean(showAll);
+        setDirty();
+        render();
+        return;
+    }
+
+    if (mode === 'unlock' || (mode === 'select-asset' && !assetId)) {
+        targetState.atlasCrmAssetId = '';
+        targetState.atlasCrmCertId = '';
+        targetState.atlasCrmComponentIndex = 0;
+        targetState.atlasCrmComponentName = '';
+        setDirty();
+        render();
+        if (mode === 'unlock' && typeof showToast === 'function') {
+            showToast('Campi sbloccati per la modifica manuale (i valori correnti sono stati mantenuti).', 'info');
+        }
+        return;
+    }
+
+    const atlas = typeof ensureCalibrationAtlas === 'function' ? ensureCalibrationAtlas() : null;
+    const chosenAssetId = mode === 'select-component' ? targetState.atlasCrmAssetId : assetId;
+    const asset = (atlas?.assets || []).find(a => a.id === chosenAssetId && a.category === 'crm');
+    if (!asset || typeof extractAtlasCrmComponentEntry !== 'function') {
+        targetState.atlasCrmAssetId = '';
+        setDirty();
+        render();
+        return;
+    }
+
+    const reqIndex = mode === 'select-component' ? componentIndex : null;
+    const extracted = extractAtlasCrmComponentEntry(asset, reqIndex, appState.project?.component || '');
+    if (!extracted) return;
+
+    targetState.atlasCrmAssetId = asset.id;
+    targetState.atlasCrmCertId = extracted.cert?.id || '';
+    targetState.atlasCrmComponentIndex = extracted.componentIndex;
+    targetState.atlasCrmComponentName = extracted.component?.name || '';
+    targetState.initialConcentration = extracted.initialConcentration;
+    targetState.unit = extracted.unit || 'mg/L';
+    targetState.initialUncertainty = extracted.initialUncertainty;
+    if (Object.prototype.hasOwnProperty.call(targetState, 'productCode') || scope !== 'calsol') {
+        targetState.productCode = extracted.productCode || '';
+    }
+    if (Object.prototype.hasOwnProperty.call(targetState, 'lot') || scope !== 'calsol') {
+        targetState.lot = extracted.lot || '';
+    }
+
+    setDirty();
+    triggerRecalc();
+    render();
 }
 
 function actionCalculateTreatmentChain(treatmentSampleId) {

@@ -610,24 +610,32 @@ function renderCalibrationSolutionUncertainty() {
         const initialUncertaintyNote = pointState.initialUncertaintyRelPerc ?
             `<div class="text-xs text-gray-500 mt-1" title="Incertezza tipo relativa del materiale di riferimento (u_rel)">u_rel(certificato): <strong>${pointState.initialUncertaintyRelPerc.toFixed(3)} %</strong></div>` : '';
 
+        const isCalSolLocked = Boolean(pointState.atlasCrmAssetId);
+        const calSolBarHTML = typeof buildPreparationAtlasCrmBarHTML === 'function'
+            ? buildPreparationAtlasCrmBarHTML('calsol', point.id, pointState)
+            : '';
+        const lockedInputCls = isCalSolLocked ? 'bg-gray-100 text-gray-700 cursor-not-allowed' : '';
+
         content += `
             <div class="bg-white p-6 rounded-lg shadow-md border border-gray-200 mb-6">
                 <h3 class="text-xl font-semibold text-gray-800 mb-4">Preparazione per Punto di Taratura: <span class="font-bold">${point.x} ${point.unit}</span></h3>
+
+                ${calSolBarHTML}
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 border rounded-md bg-gray-50 mb-4">
                     <div>
                         <label for="calsol-initial-conc-${point.id}" class="block text-sm font-medium text-gray-700">Concentrazione Materiale di Riferimento</label>
                         <div class="flex items-center space-x-2 mt-1">
-                            <input type="number" id="calsol-initial-conc-${point.id}" data-point-id="${point.id}" data-field="initialConcentration" class="calsol-input w-full p-2 border border-gray-300 rounded-md" value="${pointState.initialConcentration !== null ? pointState.initialConcentration : ''}" placeholder="Es: 1000">
-                            <select data-point-id="${point.id}" data-field="unit" class="calsol-input w-auto p-2 border border-gray-300 rounded-md bg-gray-50 text-sm">
+                            <input type="number" step="any" id="calsol-initial-conc-${point.id}" data-point-id="${point.id}" data-field="initialConcentration" class="calsol-input w-full p-2 border border-gray-300 rounded-md ${lockedInputCls}" value="${pointState.initialConcentration !== null ? pointState.initialConcentration : ''}" placeholder="Es: 1000" ${isCalSolLocked ? 'readonly' : ''}>
+                            <select data-point-id="${point.id}" data-field="unit" class="calsol-input w-auto p-2 border border-gray-300 rounded-md ${isCalSolLocked ? 'bg-gray-100 text-gray-700 cursor-not-allowed' : 'bg-gray-50'} text-sm" ${isCalSolLocked ? 'disabled' : ''}>
                                 <option value="mg/L" ${pointState.unit === 'mg/L' ? 'selected' : ''}>mg/L</option>
                                 <option value="µg/L" ${pointState.unit === 'µg/L' ? 'selected' : ''}>µg/L</option>
                             </select>
                         </div>
                     </div>
                     <div>
-                        <label for="calsol-initial-unc-${point.id}" class="block text-sm font-medium text-gray-700">Incertezza del certificato (U %)</label>
-                        <input type="number" id="calsol-initial-unc-${point.id}" data-point-id="${point.id}" data-field="initialUncertainty" class="calsol-input mt-1 w-full p-2 border border-gray-300 rounded-md" value="${pointState.initialUncertainty !== null ? pointState.initialUncertainty : ''}" placeholder="Es: 0.5">
+                        <label for="calsol-initial-unc-${point.id}" class="block text-sm font-medium text-gray-700">Incertezza del certificato (U % a k=2)</label>
+                        <input type="number" step="any" id="calsol-initial-unc-${point.id}" data-point-id="${point.id}" data-field="initialUncertainty" class="calsol-input mt-1 w-full p-2 border border-gray-300 rounded-md ${lockedInputCls}" value="${pointState.initialUncertainty !== null ? pointState.initialUncertainty : ''}" placeholder="Es: 0.5" ${isCalSolLocked ? 'readonly' : ''}>
                         ${initialUncertaintyNote}
                     </div>
                 </div>
@@ -1515,33 +1523,39 @@ function renderSpikeUncertainty() {
     if (useCommon) {
         const commonInitialUncertaintyNote = commonRef.initialUncertaintyRelPerc ?
             `<div class="text-xs text-gray-500 mt-1" title="Incertezza tipo relativa del materiale di riferimento (u_rel)">u_rel(certificato): <strong>${commonRef.initialUncertaintyRelPerc.toFixed(3)} %</strong></div>` : '';
+        const isCommonLocked = Boolean(commonRef.atlasCrmAssetId);
+        const commonBarHTML = typeof buildPreparationAtlasCrmBarHTML === 'function'
+            ? buildPreparationAtlasCrmBarHTML('common', 'common', commonRef)
+            : '';
+        const commonLockCls = isCommonLocked ? 'bg-gray-100 text-gray-700 cursor-not-allowed' : '';
 
         content += `
             <div class="bg-white p-6 rounded-lg shadow-md border border-gray-200 mb-6">
                 <h3 class="text-xl font-semibold text-gray-800 mb-4">Materiale di Riferimento Comune</h3>
+                ${commonBarHTML}
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 border rounded-md bg-gray-50 mb-4">
                     <div>
                         <label for="common-initial-conc" class="block text-sm font-medium text-gray-700">Concentrazione</label>
                         <div class="flex items-center space-x-2 mt-1">
-                            <input type="number" id="common-initial-conc" data-field="initialConcentration" class="common-spike-input w-full p-2 border border-gray-300 rounded-md" value="${commonRef.initialConcentration !== null ? commonRef.initialConcentration : ''}" placeholder="Es: 1000">
-                            <select data-field="unit" class="common-spike-input w-auto p-2 border border-gray-300 rounded-md bg-gray-50 text-sm">
+                            <input type="number" step="any" id="common-initial-conc" data-field="initialConcentration" class="common-spike-input w-full p-2 border border-gray-300 rounded-md ${commonLockCls}" value="${commonRef.initialConcentration !== null ? commonRef.initialConcentration : ''}" placeholder="Es: 1000" ${isCommonLocked ? 'readonly' : ''}>
+                            <select data-field="unit" class="common-spike-input w-auto p-2 border border-gray-300 rounded-md ${isCommonLocked ? 'bg-gray-100 text-gray-700 cursor-not-allowed' : 'bg-gray-50'} text-sm" ${isCommonLocked ? 'disabled' : ''}>
                                 <option value="mg/L" ${commonRef.unit === 'mg/L' ? 'selected' : ''}>mg/L</option>
                                 <option value="µg/L" ${commonRef.unit === 'µg/L' ? 'selected' : ''}>µg/L</option>
                             </select>
                         </div>
                     </div>
                     <div>
-                        <label for="common-initial-unc" class="block text-sm font-medium text-gray-700">Incertezza certificato (U %)</label>
-                        <input type="number" id="common-initial-unc" data-field="initialUncertainty" class="common-spike-input mt-1 w-full p-2 border border-gray-300 rounded-md" value="${commonRef.initialUncertainty !== null ? commonRef.initialUncertainty : ''}" placeholder="Es: 0.5">
+                        <label for="common-initial-unc" class="block text-sm font-medium text-gray-700">Incertezza certificato (U % a k=2)</label>
+                        <input type="number" step="any" id="common-initial-unc" data-field="initialUncertainty" class="common-spike-input mt-1 w-full p-2 border border-gray-300 rounded-md ${commonLockCls}" value="${commonRef.initialUncertainty !== null ? commonRef.initialUncertainty : ''}" placeholder="Es: 0.5" ${isCommonLocked ? 'readonly' : ''}>
                         ${commonInitialUncertaintyNote}
                     </div>
                     <div>
                         <label for="common-product-code" class="block text-sm font-medium text-gray-700">Codice Prodotto</label>
-                        <input type="text" id="common-product-code" data-field="productCode" class="common-spike-input mt-1 w-full p-2 border border-gray-300 rounded-md" value="${commonRef.productCode || ''}" placeholder="Es: ERM-0123">
+                        <input type="text" id="common-product-code" data-field="productCode" class="common-spike-input mt-1 w-full p-2 border border-gray-300 rounded-md ${commonLockCls}" value="${commonRef.productCode || ''}" placeholder="Es: ERM-0123" ${isCommonLocked ? 'readonly' : ''}>
                     </div>
                     <div>
                         <label for="common-lot" class="block text-sm font-medium text-gray-700">Lotto</label>
-                        <input type="text" id="common-lot" data-field="lot" class="common-spike-input mt-1 w-full p-2 border border-gray-300 rounded-md" value="${commonRef.lot || ''}" placeholder="Es: 12345-A">
+                        <input type="text" id="common-lot" data-field="lot" class="common-spike-input mt-1 w-full p-2 border border-gray-300 rounded-md ${commonLockCls}" value="${commonRef.lot || ''}" placeholder="Es: 12345-A" ${isCommonLocked ? 'readonly' : ''}>
                     </div>
                 </div>
             </div>
@@ -1557,6 +1571,11 @@ function renderSpikeUncertainty() {
                 unit: 'µg/L',
                 productCode: '',
                 lot: '',
+                atlasCrmAssetId: '',
+                atlasCrmCertId: '',
+                atlasCrmComponentIndex: 0,
+                atlasCrmComponentName: '',
+                atlasCrmShowAll: false,
                 steps: []
             };
         }
@@ -1566,31 +1585,37 @@ function renderSpikeUncertainty() {
         if (!useCommon) {
             const initialUncertaintyNote = sampleSpikeState.initialUncertaintyRelPerc ?
                 `<div class="text-xs text-gray-500 mt-1" title="Incertezza tipo relativa del materiale di riferimento (u_rel)">u_rel(certificato): <strong>${sampleSpikeState.initialUncertaintyRelPerc.toFixed(3)} %</strong></div>` : '';
+            const isSampleLocked = Boolean(sampleSpikeState.atlasCrmAssetId);
+            const sampleBarHTML = typeof buildPreparationAtlasCrmBarHTML === 'function'
+                ? buildPreparationAtlasCrmBarHTML('sample', sample.id, sampleSpikeState)
+                : '';
+            const sampleLockCls = isSampleLocked ? 'bg-gray-100 text-gray-700 cursor-not-allowed' : '';
 
             individualRefMaterialHTML = `
+                ${sampleBarHTML}
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 border rounded-md bg-gray-50 mb-4">
                     <div>
                         <label for="initial-conc-${sample.id}" class="block text-sm font-medium text-gray-700">Concentrazione Materiale di Riferimento</label>
                         <div class="flex items-center space-x-2 mt-1">
-                            <input type="number" id="initial-conc-${sample.id}" data-sample-id="${sample.id}" data-field="initialConcentration" class="spike-input w-full p-2 border border-gray-300 rounded-md" value="${sampleSpikeState.initialConcentration !== null ? sampleSpikeState.initialConcentration : ''}" placeholder="Es: 1000">
-                            <select data-sample-id="${sample.id}" data-field="unit" class="spike-input w-auto p-2 border border-gray-300 rounded-md bg-gray-50 text-sm">
+                            <input type="number" step="any" id="initial-conc-${sample.id}" data-sample-id="${sample.id}" data-field="initialConcentration" class="spike-input w-full p-2 border border-gray-300 rounded-md ${sampleLockCls}" value="${sampleSpikeState.initialConcentration !== null ? sampleSpikeState.initialConcentration : ''}" placeholder="Es: 1000" ${isSampleLocked ? 'readonly' : ''}>
+                            <select data-sample-id="${sample.id}" data-field="unit" class="spike-input w-auto p-2 border border-gray-300 rounded-md ${isSampleLocked ? 'bg-gray-100 text-gray-700 cursor-not-allowed' : 'bg-gray-50'} text-sm" ${isSampleLocked ? 'disabled' : ''}>
                                 <option value="mg/L" ${sampleSpikeState.unit === 'mg/L' ? 'selected' : ''}>mg/L</option>
                                 <option value="µg/L" ${sampleSpikeState.unit === 'µg/L' ? 'selected' : ''}>µg/L</option>
                             </select>
                         </div>
                     </div>
                     <div>
-                        <label for="initial-unc-${sample.id}" class="block text-sm font-medium text-gray-700">Incertezza del certificato (U %)</label>
-                        <input type="number" id="initial-unc-${sample.id}" data-sample-id="${sample.id}" data-field="initialUncertainty" class="spike-input mt-1 w-full p-2 border border-gray-300 rounded-md" value="${sampleSpikeState.initialUncertainty !== null ? sampleSpikeState.initialUncertainty : ''}" placeholder="Es: 0.5">
+                        <label for="initial-unc-${sample.id}" class="block text-sm font-medium text-gray-700">Incertezza del certificato (U % a k=2)</label>
+                        <input type="number" step="any" id="initial-unc-${sample.id}" data-sample-id="${sample.id}" data-field="initialUncertainty" class="spike-input mt-1 w-full p-2 border border-gray-300 rounded-md ${sampleLockCls}" value="${sampleSpikeState.initialUncertainty !== null ? sampleSpikeState.initialUncertainty : ''}" placeholder="Es: 0.5" ${isSampleLocked ? 'readonly' : ''}>
                         ${initialUncertaintyNote}
                     </div>
                     <div>
                         <label for="product-code-${sample.id}" class="block text-sm font-medium text-gray-700">Codice Prodotto</label>
-                        <input type="text" id="product-code-${sample.id}" data-sample-id="${sample.id}" data-field="productCode" class="spike-input mt-1 w-full p-2 border border-gray-300 rounded-md" value="${sampleSpikeState.productCode || ''}" placeholder="Es: ERM-0123">
+                        <input type="text" id="product-code-${sample.id}" data-sample-id="${sample.id}" data-field="productCode" class="spike-input mt-1 w-full p-2 border border-gray-300 rounded-md ${sampleLockCls}" value="${sampleSpikeState.productCode || ''}" placeholder="Es: ERM-0123" ${isSampleLocked ? 'readonly' : ''}>
                     </div>
                     <div>
                         <label for="lot-${sample.id}" class="block text-sm font-medium text-gray-700">Lotto</label>
-                        <input type="text" id="lot-${sample.id}" data-sample-id="${sample.id}" data-field="lot" class="spike-input mt-1 w-full p-2 border border-gray-300 rounded-md" value="${sampleSpikeState.lot || ''}" placeholder="Es: 12345-A">
+                        <input type="text" id="lot-${sample.id}" data-sample-id="${sample.id}" data-field="lot" class="spike-input mt-1 w-full p-2 border border-gray-300 rounded-md ${sampleLockCls}" value="${sampleSpikeState.lot || ''}" placeholder="Es: 12345-A" ${isSampleLocked ? 'readonly' : ''}>
                     </div>
                 </div>`;
         }

@@ -1679,18 +1679,22 @@ async function handleFileLoad(event) {
             }
             if (typeof appState.spikeUncertainty.commonReferenceMaterial === 'undefined') {
                 appState.spikeUncertainty.commonReferenceMaterial = getInitialAppState().spikeUncertainty.commonReferenceMaterial;
+            } else {
+                const defCommon = getInitialAppState().spikeUncertainty.commonReferenceMaterial;
+                appState.spikeUncertainty.commonReferenceMaterial = { ...defCommon, ...appState.spikeUncertainty.commonReferenceMaterial };
             }
 
             for (const key in appState.spikeUncertainty) {
                 if (key !== 'useCommonReferenceMaterial' && key !== 'commonReferenceMaterial') {
                     const sampleSpike = appState.spikeUncertainty[key];
                     if (typeof sampleSpike === 'object' && sampleSpike !== null) {
-                        if (!sampleSpike.hasOwnProperty('productCode')) {
-                            sampleSpike.productCode = '';
-                        }
-                        if (!sampleSpike.hasOwnProperty('lot')) {
-                            sampleSpike.lot = '';
-                        }
+                        if (!sampleSpike.hasOwnProperty('productCode')) sampleSpike.productCode = '';
+                        if (!sampleSpike.hasOwnProperty('lot')) sampleSpike.lot = '';
+                        if (!sampleSpike.hasOwnProperty('atlasCrmAssetId')) sampleSpike.atlasCrmAssetId = '';
+                        if (!sampleSpike.hasOwnProperty('atlasCrmCertId')) sampleSpike.atlasCrmCertId = '';
+                        if (!sampleSpike.hasOwnProperty('atlasCrmComponentIndex')) sampleSpike.atlasCrmComponentIndex = 0;
+                        if (!sampleSpike.hasOwnProperty('atlasCrmComponentName')) sampleSpike.atlasCrmComponentName = '';
+                        if (!sampleSpike.hasOwnProperty('atlasCrmShowAll')) sampleSpike.atlasCrmShowAll = false;
                     }
                 }
             }

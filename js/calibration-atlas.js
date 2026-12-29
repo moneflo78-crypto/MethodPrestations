@@ -4120,16 +4120,27 @@ function collectAtlasEquipmentWarningsForSample(sampleId) {
         }
     });
 
-    // Verifica opzionale CRM in Atlante collegato al codice/lotto Spike o al metodo del progetto
-    const refMat = appState.spikeUncertainty?.useCommonReferenceMaterial
+    // Verifica CRM in Atlante collegato esplicitamente tramite ID, codice/lotto Spike, Soluzioni Taratura o metodo del progetto
+    const useCommon = Boolean(appState.spikeUncertainty?.useCommonReferenceMaterial);
+    const refMat = useCommon
         ? appState.spikeUncertainty?.commonReferenceMaterial
-        : spikeData?.referenceMaterial;
+        : spikeData;
     const methodId = appState.project?.method;
+
+    const selectedCalSolCrmIds = new Set(
+        Object.values(appState.calibrationSolutionUncertainty || {})
+            .map(ps => ps?.atlasCrmAssetId)
+            .filter(Boolean)
+    );
 
     (atlas.assets || []).filter(a => a.category === 'crm').forEach(crmAsset => {
         if (seenAssets.has(crmAsset.id)) return;
         let matchedRole = '';
-        if (refMat) {
+        if (refMat && refMat.atlasCrmAssetId && refMat.atlasCrmAssetId === crmAsset.id) {
+            matchedRole = useCommon ? 'CRM Comune Spike (Atlante)' : 'CRM Spike (Atlante)';
+        } else if (selectedCalSolCrmIds.has(crmAsset.id)) {
+            matchedRole = 'CRM Soluzioni Taratura (Atlante)';
+        } else if (refMat) {
             const pCode = String(refMat.productCode || '').trim().toLowerCase();
             const pLot = String(refMat.lot || '').trim().toLowerCase();
             if ((pCode && crmAsset.code?.trim().toLowerCase() === pCode) ||
@@ -4216,4 +4227,268 @@ function renderAtlasNonBlockingWarningsHTML(warnings) {
         </div>
     `;
 }
+
+function convertCrmUnitForPreparation(rawUnit) {
+    const cleaned = String(rawUnit || '')
+        .trim()
+        .replace(/[µμ]/g, 'u')
+        .replace(/\s+/g, '')
+        .toLowerCase();
+
+    if (!cleaned || cleaned === 'mg/l' || cleaned === 'ug/ml' || cleaned === 'mcg/ml' || cleaned === 'ppm') {
+        return { unit: 'mg/L', factor: 1, supported: true, rawUnit: rawUnit || 'mg/L', convertedNote: cleaned && cleaned !== 'mg/l' ? `${rawUnit} → mg/L` : '' };
+    }
+    if (cleaned === 'ug/l' || cleaned === 'mcg/l' || cleaned === 'ng/ml' || cleaned === 'ppb') {
+        return { unit: 'µg/L', factor: 1, supported: true, rawUnit: rawUnit || 'µg/L', convertedNote: cleaned !== 'ug/l' ? `${rawUnit} → µg/L` : '' };
+    }
+    if (cleaned === 'g/l') {
+        return { unit: 'mg/L', factor: 1000, supported: true, rawUnit, convertedNote: 'g/L → mg/L (×1000)' };
+    }
+    if (cleaned === 'ng/l') {
+        return { unit: 'µg/L', factor: 0.001, supported: true, rawUnit, convertedNote: 'ng/L → µg/L (÷1000)' };
+    }
+    return { unit: null, factor: 1, supported: false, rawUnit: rawUnit || '', convertedNote: '' };
+}
+
+function getAtlasCrmCandidatesForMethod(methodId = '', showAll = false, currentSelectedAssetId = '') {
+    const atlas = ensureCalibrationAtlas();
+    const warningDays = Number(atlas.expiryWarningDays) > 0 ? Number(atlas.expiryWarningDays) : 30;
+    const allCrms = (atlas.assets || []).filter(a => a && a.category === 'crm');
+
+    const enriched = allCrms.map(asset => {
+        const activeCert = getActiveAtlasCertificate(asset);
+        const expiryStatus = evaluateCertificateExpiryStatus(activeCert, warningDays);
+        const acc = activeCert?.acceptabilityCheck || {};
+        const prof = (asset.criteriaProfileId && typeof getAtlasCriteriaProfileById === 'function')
+            ? getAtlasCriteriaProfileById(asset.criteriaProfileId)
+            : null;
+        const linkedIds = (prof?.params?.limitMode === 'methods' && Array.isArray(prof.params.linkedMethodIds))
+            ? prof.params.linkedMethodIds
+            : [];
+        const isLinkedToMethod = Boolean(methodId && linkedIds.includes(methodId));
+        return {
+            asset,
+            activeCert,
+            expiryStatus,
+            accStatus: acc.status || 'da_verificare',
+            outOfService: Boolean(acc.outOfService),
+            isLinkedToMethod,
+            linkedMethodIds: linkedIds
+        };
+    });
+
+    enriched.sort((a, b) => {
+        if (a.isLinkedToMethod !== b.isLinkedToMethod) return a.isLinkedToMethod ? -1 : 1;
+        const aLabel = String(a.asset.code || a.asset.name || '');
+        const bLabel = String(b.asset.code || b.asset.name || '');
+        return aLabel.localeCompare(bLabel, 'it', { sensitivity: 'base' });
+    });
+
+    const hasMethodLinkedMatches = enriched.some(x => x.isLinkedToMethod);
+    const shouldFilterByMethod = Boolean(methodId && !showAll && hasMethodLinkedMatches);
+    const items = shouldFilterByMethod
+        ? enriched.filter(x => x.isLinkedToMethod || x.asset.id === currentSelectedAssetId)
+        : enriched;
+
+    return {
+        items,
+        hasMethodLinkedMatches,
+        showingFiltered: shouldFilterByMethod,
+        totalCrmCount: enriched.length
+    };
+}
+
+function extractAtlasCrmComponentEntry(asset, requestedIndex = null, preferredComponentName = '') {
+    if (!asset) return null;
+    const atlas = ensureCalibrationAtlas();
+    const warningDays = Number(atlas.expiryWarningDays) > 0 ? Number(atlas.expiryWarningDays) : 30;
+    const activeCert = getActiveAtlasCertificate(asset);
+    const expiryStatus = evaluateCertificateExpiryStatus(activeCert, warningDays);
+    const acc = activeCert?.acceptabilityCheck || {};
+    const comps = (activeCert && typeof getNormalizedCrmComponents === 'function')
+        ? getNormalizedCrmComponents(activeCert.metrology)
+        : [];
+
+    let idx = 0;
+    if (comps.length > 0) {
+        if (requestedIndex !== null && requestedIndex !== undefined && requestedIndex !== '' && Number.isFinite(Number(requestedIndex))) {
+            idx = Math.max(0, Math.min(comps.length - 1, Number(requestedIndex)));
+        } else if (preferredComponentName && comps.length > 1) {
+            const prefLower = String(preferredComponentName).trim().toLowerCase();
+            const matchIdx = comps.findIndex(c => {
+                const n = String(c.name || '').trim().toLowerCase();
+                return n && (n === prefLower || n.includes(prefLower) || prefLower.includes(n));
+            });
+            idx = matchIdx >= 0 ? matchIdx : 0;
+        }
+    }
+
+    const comp = comps[idx] || null;
+    const conv = comp ? convertCrmUnitForPreparation(comp.unit) : { unit: 'mg/L', factor: 1, supported: false, rawUnit: '', convertedNote: '' };
+    const norm = (comp && typeof normalizeCrmRelativeUncertaintyPercent === 'function')
+        ? normalizeCrmRelativeUncertaintyPercent(comp, activeCert?.metrology)
+        : null;
+
+    const initialConcentration = (comp && comp.nominalValue !== null && conv.supported)
+        ? Number((comp.nominalValue * conv.factor).toPrecision(10))
+        : null;
+    const initialUncertainty = norm
+        ? Number(norm.uRelK2Pct.toFixed(4))
+        : null;
+
+    return {
+        asset,
+        cert: activeCert,
+        expiryStatus,
+        accCheck: acc,
+        components: comps,
+        componentIndex: idx,
+        component: comp,
+        initialConcentration,
+        unit: conv.unit || 'mg/L',
+        initialUncertainty,
+        productCode: asset.code || '',
+        lot: asset.serialOrLot || '',
+        certNumber: activeCert?.certificateNumber || '',
+        certK: norm ? norm.kCert : (Number(activeCert?.metrology?.k) > 0 ? Number(activeCert.metrology.k) : 2),
+        wasNormalizedK: Boolean(norm?.normalized),
+        unsupportedUnit: Boolean(comp && !conv.supported),
+        rawUnit: conv.rawUnit,
+        unitConversionNote: conv.convertedNote
+    };
+}
+
+function buildPreparationAtlasCrmBarHTML(scope, targetId, refState) {
+    const state = refState || {};
+    const methodId = appState.project?.method || '';
+    const selectedAssetId = state.atlasCrmAssetId || '';
+    const showAll = Boolean(state.atlasCrmShowAll);
+    const candidates = getAtlasCrmCandidatesForMethod(methodId, showAll, selectedAssetId);
+    const selectedEntry = candidates.items.find(x => x.asset.id === selectedAssetId)
+        || (selectedAssetId ? getAtlasCrmCandidatesForMethod(methodId, true, selectedAssetId).items.find(x => x.asset.id === selectedAssetId) : null);
+
+    const isLocked = Boolean(selectedAssetId && selectedEntry);
+
+    const optionsHTML = candidates.items.map(item => {
+        const a = item.asset;
+        const tags = [];
+        if (item.isLinkedToMethod) tags.push('Metodo');
+        if (item.expiryStatus.code === 'expired') tags.push('Scaduto');
+        else if (item.expiryStatus.code === 'expiring') tags.push('In scadenza');
+        if (item.outOfService || item.accStatus === 'non_conforme') tags.push('Non conforme');
+        const tagTxt = tags.length > 0 ? ` [${tags.join(' · ')}]` : '';
+        const lotTxt = a.serialOrLot ? ` · Lotto ${a.serialOrLot}` : '';
+        const label = `${a.code ? `${a.code} — ` : ''}${a.name || 'CRM'}${lotTxt}${tagTxt}`;
+        return `<option value="${escapeHtml(a.id)}" ${a.id === selectedAssetId ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+    }).join('');
+
+    let componentSelectorHTML = '';
+    let certMetaHTML = '';
+    let warningHTML = '';
+
+    if (isLocked) {
+        const extracted = extractAtlasCrmComponentEntry(selectedEntry.asset, state.atlasCrmComponentIndex ?? 0, appState.project?.component || '');
+        if (extracted && extracted.components.length > 1) {
+            const compOpts = extracted.components.map((c, idx) => {
+                const valTxt = c.nominalValue !== null ? `${c.nominalValue} ${c.unit || ''}` : 'n.d.';
+                const uncTxt = c.uncertainty !== null ? ` ± ${c.uncertainty}` : '';
+                const casTxt = c.cas ? ` [${c.cas}]` : '';
+                return `<option value="${idx}" ${idx === extracted.componentIndex ? 'selected' : ''}>${escapeHtml(c.name)}${escapeHtml(casTxt)} (${escapeHtml(valTxt)}${escapeHtml(uncTxt)})</option>`;
+            }).join('');
+            componentSelectorHTML = `
+                <div class="mt-2">
+                    <label class="block text-xs font-medium text-indigo-900">Analita / Componente certificato del CRM (${extracted.components.length} disponibili)</label>
+                    <select class="prep-crm-component-select mt-1 w-full p-1.5 border border-indigo-300 rounded text-xs bg-white"
+                        data-crm-scope="${escapeHtml(scope)}" data-crm-target-id="${escapeHtml(targetId)}">
+                        ${compOpts}
+                    </select>
+                </div>
+            `;
+        }
+
+        if (extracted) {
+            const certNumTxt = extracted.certNumber || 'N/D';
+            const expTxt = extracted.expiryStatus.label || 'N/D';
+            const kTxt = extracted.wasNormalizedK ? ` · U% normalizzata a k=2 da k=${extracted.certK}` : ` · k=${extracted.certK}`;
+            const unitTxt = extracted.unitConversionNote ? ` · Conversione: ${extracted.unitConversionNote}` : '';
+            certMetaHTML = `
+                <div class="mt-2 text-xs text-indigo-900 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span><strong>Certificato:</strong> ${escapeHtml(certNumTxt)}</span>
+                    <span><strong>Scadenza:</strong> ${escapeHtml(expTxt)}</span>
+                    <span>${escapeHtml(kTxt.replace(/^ · /, ''))}${escapeHtml(unitTxt)}</span>
+                </div>
+            `;
+
+            const warnMsgs = [];
+            if (extracted.expiryStatus.code === 'expired') warnMsgs.push(`Certificato scaduto (${extracted.expiryStatus.label})`);
+            else if (extracted.expiryStatus.code === 'expiring') warnMsgs.push(`Certificato in scadenza (${extracted.expiryStatus.label})`);
+            else if (extracted.expiryStatus.code === 'none') warnMsgs.push('Certificato o data di scadenza mancanti nell\'Atlante');
+
+            if (extracted.accCheck?.outOfService || extracted.accCheck?.status === 'non_conforme') {
+                warnMsgs.push(extracted.accCheck?.outOfService ? 'CRM segnalato FUORI SERVIZIO in Atlante' : 'Conferma metrologica NON CONFORME');
+            } else if (extracted.accCheck?.status === 'con_riserva') {
+                warnMsgs.push('Conferma metrologica Con riserva');
+            }
+            if (extracted.unsupportedUnit) {
+                warnMsgs.push(`Unità certificata "${extracted.rawUnit}" non convertibile automaticamente in mg/L o µg/L (sblocca e inserisci manualmente).`);
+            }
+            if (!extracted.cert || extracted.initialConcentration === null) {
+                warnMsgs.push('Valore certificato mancante nella scheda Atlante.');
+            }
+
+            if (warnMsgs.length > 0) {
+                const isCrit = extracted.expiryStatus.code === 'expired' || extracted.accCheck?.outOfService || extracted.accCheck?.status === 'non_conforme';
+                warningHTML = `
+                    <div class="mt-2 p-2 rounded border-l-4 ${isCrit ? 'bg-red-50 border-red-500 text-red-900' : 'bg-amber-50 border-amber-500 text-amber-900'} text-xs">
+                        <strong>Avviso non bloccante (Atlante Tarature):</strong> ${escapeHtml(warnMsgs.join(' · '))}.
+                    </div>
+                `;
+            }
+        }
+    }
+
+    const filterHint = candidates.totalCrmCount === 0
+        ? '<span class="text-xs text-gray-500 italic">Nessun CRM ancora presente in Atlante Tarature (puoi inserirlo nella scheda Librerie → Atlante Tarature).</span>'
+        : (methodId && !candidates.hasMethodLinkedMatches
+            ? '<span class="text-[11px] text-gray-600">Nessun CRM ha ancora un profilo collegato al metodo corrente: mostrati tutti i CRM disponibili.</span>'
+            : '');
+
+    const showAllToggleHTML = (methodId && candidates.hasMethodLinkedMatches)
+        ? `
+            <label class="inline-flex items-center gap-1.5 text-xs text-indigo-900 cursor-pointer whitespace-nowrap">
+                <input type="checkbox" class="prep-crm-showall-chk h-3.5 w-3.5" data-crm-scope="${escapeHtml(scope)}" data-crm-target-id="${escapeHtml(targetId)}" ${showAll ? 'checked' : ''}>
+                <span>Mostra tutti i CRM (${candidates.totalCrmCount})</span>
+            </label>
+        `
+        : '';
+
+    return `
+        <div class="p-3 mb-3 rounded-md border ${isLocked ? 'bg-indigo-50 border-indigo-300' : 'bg-gray-100/70 border-gray-200'}">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <span class="text-xs font-bold uppercase tracking-wide ${isLocked ? 'text-indigo-900' : 'text-gray-700'}">
+                    ${isLocked ? 'CRM Collegato da Atlante Tarature (campi protetti in sola lettura)' : 'Origine Materiale di Riferimento (Atlante Tarature o Manuale)'}
+                </span>
+                <div class="flex flex-wrap items-center gap-2">
+                    ${showAllToggleHTML}
+                    ${isLocked ? `
+                        <button type="button" class="prep-crm-unlock-btn text-xs font-semibold px-2.5 py-1 rounded bg-white border border-indigo-300 text-indigo-800 hover:bg-indigo-100 transition"
+                            data-crm-scope="${escapeHtml(scope)}" data-crm-target-id="${escapeHtml(targetId)}">
+                            Modifica manualmente (sblocca)
+                        </button>
+                    ` : ''}
+                </div>
+            </div>
+            <select class="prep-crm-select w-full p-2 border ${isLocked ? 'border-indigo-300' : 'border-gray-300'} rounded text-sm bg-white"
+                data-crm-scope="${escapeHtml(scope)}" data-crm-target-id="${escapeHtml(targetId)}">
+                <option value="">-- Inserimento manuale (compilazione libera) --</option>
+                ${optionsHTML}
+            </select>
+            ${filterHint ? `<div class="mt-1">${filterHint}</div>` : ''}
+            ${componentSelectorHTML}
+            ${certMetaHTML}
+            ${warningHTML}
+        </div>
+    `;
+}
+
 

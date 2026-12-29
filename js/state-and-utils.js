@@ -345,7 +345,12 @@ function getInitialAppState() {
                 initialUncertainty: null,
                 unit: 'µg/L',
                 productCode: '',
-                lot: ''
+                lot: '',
+                atlasCrmAssetId: '',
+                atlasCrmCertId: '',
+                atlasCrmComponentIndex: 0,
+                atlasCrmComponentName: '',
+                atlasCrmShowAll: false
             }
         },
         calibrationSolutionUncertainty: {
