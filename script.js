@@ -287,6 +287,16 @@ function main() {
         else if (removeCalSolStepBtn) actionRemoveCalSolStep(removeCalSolStepBtn.dataset.pointId, removeCalSolStepBtn.dataset.stepId);
         else if (addCalSolWithdrawalBtn) actionAddCalSolWithdrawal(addCalSolWithdrawalBtn.dataset.pointId, addCalSolWithdrawalBtn.dataset.stepId);
         else if (removeCalSolWithdrawalBtn) actionRemoveCalSolWithdrawal(removeCalSolWithdrawalBtn.dataset.pointId, removeCalSolWithdrawalBtn.dataset.stepId, removeCalSolWithdrawalBtn.dataset.withdrawalId);
+        else {
+            const unlockCrmBtn = target.closest('.prep-crm-unlock-btn');
+            if (unlockCrmBtn && typeof actionUpdatePreparationAtlasCrm === 'function') {
+                actionUpdatePreparationAtlasCrm({
+                    scope: unlockCrmBtn.dataset.crmScope,
+                    targetId: unlockCrmBtn.dataset.crmTargetId,
+                    mode: 'unlock'
+                });
+            }
+        }
     });
 
     prepContainer.addEventListener('input', e => {
@@ -303,6 +313,34 @@ function main() {
 
      prepContainer.addEventListener('change', e => {
         const target = e.target;
+
+        if (target.matches('.prep-crm-select') && typeof actionUpdatePreparationAtlasCrm === 'function') {
+            actionUpdatePreparationAtlasCrm({
+                scope: target.dataset.crmScope,
+                targetId: target.dataset.crmTargetId,
+                mode: 'select-asset',
+                assetId: target.value
+            });
+            return;
+        }
+        if (target.matches('.prep-crm-component-select') && typeof actionUpdatePreparationAtlasCrm === 'function') {
+            actionUpdatePreparationAtlasCrm({
+                scope: target.dataset.crmScope,
+                targetId: target.dataset.crmTargetId,
+                mode: 'select-component',
+                componentIndex: parseInt(target.value, 10)
+            });
+            return;
+        }
+        if (target.matches('.prep-crm-showall-chk') && typeof actionUpdatePreparationAtlasCrm === 'function') {
+            actionUpdatePreparationAtlasCrm({
+                scope: target.dataset.crmScope,
+                targetId: target.dataset.crmTargetId,
+                mode: 'toggle-show-all',
+                showAll: target.checked
+            });
+            return;
+        }
 
         if (target.id === 'use-common-ref-material-checkbox') {
             appState.spikeUncertainty.useCommonReferenceMaterial = target.checked;

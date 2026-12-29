@@ -1784,8 +1784,180 @@ def run_checks() -> int:
             )
             print("  OK - Carte IQC (SVG, Westgard/Nelson, Excel/PDF, registrazione rapida e merge Archivio Unico) verificate.")
 
-            # 12. Verifica assenza errori JavaScript e richieste esterne
-            print("[12/12] Verifica assenza errori JavaScript e isolamento offline...")
+            # 12. Verifica Collegamento CRM dell'Atlante nelle Preparazioni (Matrix Spike Comune/Campione + Soluzioni di Taratura)
+            print("[12/13] Verifica CRM dell'Atlante nelle Preparazioni (filtro metodo, multi-componente, blocco campi, sblocco)...")
+            page.evaluate("""() => {
+                const atlas = ensureCalibrationAtlas();
+                const profiles = ensureAtlasCriteriaProfiles();
+                if (!profiles.some(p => p.id === 'prof_crm_cr6_test')) {
+                    profiles.push({
+                        id: 'prof_crm_cr6_test',
+                        category: 'crm',
+                        name: 'Profilo CRM Cromo VI Test',
+                        sourceRef: 'Budget metodo CrVI',
+                        params: { limitMode: 'methods', linkedMethodIds: ['metodo_CrVI'], requireIso17034: true }
+                    });
+                }
+                atlas.assets = atlas.assets.filter(a => a.id !== 'asset_crm_cr6_prep' && a.id !== 'asset_crm_multi_prep');
+                atlas.assets.push(
+                    {
+                        id: 'asset_crm_cr6_prep',
+                        category: 'crm',
+                        code: 'CRM-CR6-100',
+                        name: 'Standard Cromo VI 100 ug/mL',
+                        serialOrLot: 'LOT-CR6-2026',
+                        criteriaProfileId: 'prof_crm_cr6_test',
+                        certificates: [{
+                            id: 'cert_cr6_prep',
+                            certificateNumber: 'CERT-CR6-001',
+                            issuer: 'Produttore ISO 17034',
+                            issueDate: '2026-01-10',
+                            expiryDate: '2099-01-10',
+                            metrology: {
+                                nominalValue: 100,
+                                uncertainty: 0.5,
+                                unit: 'µg/mL',
+                                k: 1.96,
+                                primaryAnalyteName: 'Cromo VI'
+                            }
+                        }]
+                    },
+                    {
+                        id: 'asset_crm_multi_prep',
+                        category: 'crm',
+                        code: 'CRM-MIX-EXP',
+                        name: 'Mix Multi-elemento Scaduto',
+                        serialOrLot: 'LOT-MIX-2023',
+                        criteriaProfileId: '',
+                        certificates: [{
+                            id: 'cert_multi_prep',
+                            certificateNumber: 'CERT-MIX-OLD',
+                            issuer: 'Test',
+                            issueDate: '2022-01-10',
+                            expiryDate: '2023-01-10',
+                            metrology: {
+                                k: 2,
+                                components: [
+                                    { name: 'Piombo', nominalValue: 1000, uncertainty: 10, unit: 'mg/L', k: 2 },
+                                    { name: 'Cromo', nominalValue: 500, uncertainty: 2.5, unit: 'mg/L', k: 2 }
+                                ]
+                            }
+                        }]
+                    }
+                );
+                appState.project.method = 'metodo_CrVI';
+                appState.project.component = 'Cromo';
+                appState.samples = [{
+                    id: 201,
+                    name: 'Campione_Prep_CRM',
+                    mode: 'standard',
+                    unit: 'µg/L',
+                    expectedValue: 5.0,
+                    rawData: '5.00\\n5.02\\n4.98',
+                    balanceId: Object.keys(appState.libraries.balances)[0],
+                    glasswareId: Object.keys(appState.libraries.glassware)[0]
+                }];
+                appState.results = {
+                    201: { originalData: [5.0, 5.02, 4.98], statistics: { mean: 5.0, stdDev: 0.02, cv_percent: 0.4, recovery: 100.0 } }
+                };
+                appState.spikeUncertainty = {
+                    useCommonReferenceMaterial: true,
+                    commonReferenceMaterial: {
+                        initialConcentration: null, initialUncertainty: null, unit: 'µg/L',
+                        productCode: '', lot: '', atlasCrmAssetId: '', atlasCrmShowAll: false
+                    },
+                    201: {
+                        initialConcentration: null, initialUncertainty: null, unit: 'µg/L',
+                        productCode: '', lot: '', atlasCrmAssetId: '', atlasCrmShowAll: false, steps: []
+                    }
+                };
+                appState.calibration.points = [{ id: 'cal-pt-t5', x: 5.0, y: 1.0, unit: 'µg/L' }];
+                appState.calibrationSolutionUncertainty = {};
+                document.querySelectorAll('#toast-container .toast-item').forEach(el => el.remove());
+            }""")
+
+            page.click("#tab-preparazione")
+            # Apri gli accordion Soluzioni di Taratura e Matrix Spike se chiusi
+            page.evaluate("""() => {
+                document.querySelectorAll('#content-preparazione .accordion-btn').forEach(btn => {
+                    const panel = btn.nextElementSibling;
+                    if (panel && !panel.style.maxHeight) btn.click();
+                });
+            }""")
+
+            # 12a. Matrix Spike Comune: filtro iniziale per metodo + selezione + blocco + sblocco
+            common_opts = page.evaluate("""() => Array.from(document.querySelectorAll("#spike-calculators-container .prep-crm-select[data-crm-scope='common'] option")).map(o => o.value)""")
+            assert "asset_crm_cr6_prep" in common_opts and "asset_crm_multi_prep" not in common_opts, (
+                f"Filtro metodo su CRM Comune errato: {common_opts}"
+            )
+            page.select_option("#spike-calculators-container .prep-crm-select[data-crm-scope='common']", "asset_crm_cr6_prep")
+
+            common_state = page.evaluate("""() => {
+                // Prova modifica forzata mentre bloccato -> deve essere ignorata
+                actionUpdateCommonSpikeState('initialConcentration', 999);
+                const conc = document.getElementById('common-initial-conc');
+                const unc = document.getElementById('common-initial-unc');
+                const code = document.getElementById('common-product-code');
+                const lot = document.getElementById('common-lot');
+                const unit = document.querySelector(".common-spike-input[data-field='unit']");
+                return {
+                    concVal: conc.value,
+                    concReadOnly: conc.readOnly,
+                    uncVal: unc.value,
+                    uncReadOnly: unc.readOnly,
+                    codeVal: code.value,
+                    lotVal: lot.value,
+                    unitVal: unit.value,
+                    unitDisabled: unit.disabled
+                };
+            }""")
+            assert common_state["concVal"] == "100" and common_state["unitVal"] == "mg/L", f"Conversione µg/mL -> mg/L errata: {common_state}"
+            assert abs(float(common_state["uncVal"]) - 0.5102) < 0.001, f"Normalizzazione k=1.96 -> k=2 errata: {common_state}"
+            assert common_state["codeVal"] == "CRM-CR6-100" and common_state["lotVal"] == "LOT-CR6-2026", f"Codice/Lotto errati: {common_state}"
+            assert common_state["concReadOnly"] and common_state["uncReadOnly"] and common_state["unitDisabled"], (
+                f"Campi non bloccati in sola lettura: {common_state}"
+            )
+
+            # Sblocca manualmente e verifica persistenza numeri + modifica libera
+            page.click("#spike-calculators-container .prep-crm-unlock-btn[data-crm-scope='common']")
+            assert not page.evaluate("() => document.getElementById('common-initial-conc').readOnly"), "Campo non sbloccato dopo click Sblocca"
+            assert page.input_value("#common-initial-conc") == "100", "Valore perso dopo lo sblocco manuale"
+
+            # 12b. Matrix Spike per singolo campione: "Mostra tutti" + CRM multi-componente scaduto + avviso non bloccante
+            page.uncheck("#use-common-ref-material-checkbox")
+            page.check("#spike-calculators-container .prep-crm-showall-chk[data-crm-scope='sample']")
+            page.select_option("#spike-calculators-container .prep-crm-select[data-crm-scope='sample']", "asset_crm_multi_prep")
+            # Deve pre-selezionare componente "Cromo" (indice 1 -> 500 ± 2.5 mg/L -> U% = 0.5) o permetterne la scelta
+            page.select_option("#spike-calculators-container .prep-crm-component-select[data-crm-scope='sample']", "1")
+            sample_prep = page.evaluate("""() => ({
+                conc: document.getElementById('initial-conc-201').value,
+                unc: document.getElementById('initial-unc-201').value,
+                readOnly: document.getElementById('initial-conc-201').readOnly,
+                barText: document.getElementById('spike-calculators-container').innerText
+            })""")
+            assert sample_prep["conc"] == "500" and abs(float(sample_prep["unc"]) - 0.5) < 0.001, f"CRM multi-componente errato: {sample_prep}"
+            assert sample_prep["readOnly"] and "Avviso non bloccante" in sample_prep["barText"] and "Certificato scaduto" in sample_prep["barText"], (
+                f"Blocco o avviso non bloccante assenti su CRM scaduto: {sample_prep}"
+            )
+
+            # 12c. Soluzioni di Taratura: scelta CRM + blocco campi + verifica ricalcolo
+            page.select_option("#calibration-solution-calculators-container .prep-crm-select[data-crm-scope='calsol']", "asset_crm_cr6_prep")
+            calsol_res = page.evaluate("""() => {
+                const conc = document.getElementById('calsol-initial-conc-cal-pt-t5');
+                const unc = document.getElementById('calsol-initial-unc-cal-pt-t5');
+                return {
+                    concVal: conc.value,
+                    concReadOnly: conc.readOnly,
+                    uncVal: unc.value,
+                    uncReadOnly: unc.readOnly
+                };
+            }""")
+            assert calsol_res["concVal"] == "100" and abs(float(calsol_res["uncVal"]) - 0.5102) < 0.001, f"CalSol CRM errato: {calsol_res}"
+            assert calsol_res["concReadOnly"] and calsol_res["uncReadOnly"], f"Campi CalSol non bloccati: {calsol_res}"
+            print("  OK - Collegamento CRM Atlante nelle Preparazioni (Comune, Campione, Soluzioni Taratura) verificato.")
+
+            # 13. Verifica assenza errori JavaScript e richieste esterne
+            print("[13/13] Verifica assenza errori JavaScript e isolamento offline...")
             assert len(blocked_external_requests) == 0, (
                 f"Richieste esterne rilevate durante i test: {blocked_external_requests}"
             )
